@@ -29,8 +29,8 @@ export function configure(host,ui){
     duration:"Dauer",timestamp:"Zeitstempel",illuminance:"Beleuchtungsstärke",moisture:"Feuchtigkeit",
     data_rate:"Datenrate",water:"Wasser",gas:"Gas",volume:"Volumen",opening:"Öffnung",smoke:"Rauch"};
   openStorage(host,ui,{source,fields,states,classNames,title:"Timeseries Storage",
-    pages:[[0,"Übersicht","view-dashboard"],[1,"Datenverwaltung","database"],
-      [2,"Filter","filter"],[4,"Speicherprofile","timer"],[3,"Einstellungen","cog"]],
+    pages:[[0,"Übersicht","view-dashboard"],[2,"Filter","filter"],[4,"Speicherprofile","timer"],
+      [1,"Datenverwaltung","database"],[3,"Einstellungen","cog"]],
     reportFailure(){
       if(blocked)return;
       host.hass.callWS({type:source+"/ui_failure"}).catch(()=>console.warn("Lokales UI-Protokoll nicht erreichbar"));
