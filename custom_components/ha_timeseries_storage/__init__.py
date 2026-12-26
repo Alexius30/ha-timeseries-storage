@@ -35,6 +35,8 @@ async def async_setup_entry(hass, entry):
 async def async_unload_entry(hass, entry):
     from homeassistant.components import frontend
 
+    for stop in hass.data[DOMAIN].pop("listeners", []):
+        stop()
     hass.data[DOMAIN].pop("preferences", None)
     frontend.async_remove_panel(hass, PANEL, warn_if_unknown=False)
     return True

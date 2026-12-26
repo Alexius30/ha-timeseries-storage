@@ -7,7 +7,7 @@ ORDER = "entity combined device label area device_class state_class integration 
 
 
 def defaults():
-    return {"priority": ORDER.copy(), "categories": [], "rules": [], "groups": [], "plans": [], "interval": 60,
+    return {"migration": {}, "priority": ORDER.copy(), "categories": [], "rules": [], "groups": [], "plans": [], "interval": 60,
             "review_days": 365, "provisional": True, "log_level": "info"}
 
 
@@ -56,6 +56,7 @@ def evaluate(config, rows, known):
         threshold=g.get("threshold")
         require(type(threshold) in (float,int) and math.isfinite(threshold) and threshold>0,"Mindeständerung prüfen.")
 
+    patterns = migration_patterns(config["migration"])
     index, seen = {}, set()
     for i,rule in enumerate(config["rules"]):
         require(isinstance(rule,dict) and set(rule)=={"field","value","action","group"})
@@ -102,12 +103,20 @@ def evaluate(config, rows, known):
             status,winner,target="excluded",exclusions[0],""
         elif candidates and any(rules[i]["field"]==rules[winner]["field"] and rules[i]["group"]!=target for i in candidates):
             status,winner,target="conflict",None,""
+        pattern = next((key for key, regex in patterns if regex.fullmatch(entity)), None)
+        if pattern:
+            status,winner,target="excluded",None,""
         profile=groups.get(target)
         if profile and not profile["active"]:
             status="paused"
         interval=config["interval"] if not profile else profile["seconds"] if profile["mode"] in ("combined","fixed") else None
         results[entity]=dict(status=status,seconds=interval if status in ("included","provisional") else None,
                              group=target,winner=winner,hits=hits)
+
+        if pattern:
+            results[entity]["pattern"] = pattern
+        elif winner is None and hits and status=="included":
+            results[entity]["winner"] = hits[0]
 
     sources, targets = set(), set()
     for plan in config["plans"]:
@@ -129,6 +138,7 @@ def snapshot(inventory):
 def migrate(config):
     """Upgrade old name references without mutating the persisted object."""
     require(isinstance(config,dict))
+    config = {"migration": {}, **config}
     for field in ("groups", "rules", "plans"):
         require(isinstance(config.get(field), list))
     require(isinstance(config.get("categories", []), list))
@@ -153,3 +163,74 @@ def migrate(config):
             if r["group"]:
                 r["group"]=ids.get(r["group"].casefold(),r["group"])
     return cfg
+
+
+def migration_patterns(meta):
+    require(isinstance(meta, dict) and set(meta) <= {"additional_entity_rules", "excluded_state_fields",
+            "review_old_trackers", "reasons", "excluded_measurements"})
+    for key in ("excluded_state_fields", "review_old_trackers", "excluded_measurements"):
+        values = meta.get(key, [])
+        require(isinstance(values, list) and all(isinstance(v,str) and v for v in values))
+    require(isinstance(meta.get("reasons", {}), dict))
+    patterns = meta.get("additional_entity_rules", {})
+    require(isinstance(patterns, dict) and len(patterns) <= 64)
+    compiled = []
+    for key, value in patterns.items():
+        name(key)
+        require(isinstance(value, str) and 0 < len(value) <= 512)
+        # Limit the migration dialect to literals, alternatives and simple ID suffixes.
+        simple = value.replace(r"\.", ".").replace(r"\d+", "0")
+        for suffix in ("+", "*"):
+            simple = simple.replace("[a-z0-9_]"+suffix, "a")
+        require(re.fullmatch(r"[a-z0-9_.()|?]+", simple) and
+                value.count("?") <= 3 and value.count("+")+value.count("*") <= 4
+                and "(?" not in value and "??" not in value and "." not in value.replace(r"\.", ""),
+                "Nicht unterstütztes Entitätsmuster")
+        try:
+            compiled.append((key, re.compile(value)))
+        except re.error as exc:
+            raise ValueError("Ungültiges Muster") from exc
+    return compiled
+
+
+def import_filters(config, raw, rows):
+    from copy import deepcopy
+    cfg = deepcopy(config)
+    require(isinstance(raw, dict))
+    if raw.get("format") == "timeseries-v1":
+        for key in ("rules", "groups", "categories", "priority", "migration", "interval"):
+            require(key in raw)
+            cfg[key] = raw[key]
+        return cfg, "Vollständiger Profil- und Filterersatz im Entwurf"
+    require("entities" in raw and "domains" in raw, "Keine Migrationsdatei")
+    meta = cfg["migration"]
+    for key in ("reasons", "additional_entity_rules"):
+        values = raw.get(key, {})
+        require(isinstance(values, dict))
+        existing = meta.setdefault(key, {})
+        require(all(k not in existing or existing[k]==v for k,v in values.items()), "Abweichender Import mit gleichem Schlüssel")
+        existing.update(values)
+    for key in ("excluded_state_fields", "review_old_trackers", "excluded_measurements"):
+        values = raw.get(key, [])
+        require(isinstance(values,list) and all(isinstance(v,str) for v in values))
+        meta[key] = sorted(set(meta.get(key, [])) | set(values))
+    known = {row.get("unit") for row in rows}
+    missing = set(meta["excluded_measurements"]) - known
+    rules = {(r["field"],r["value"]):r for r in cfg["rules"]}
+    replaced = added = 0
+    for field,key in (("domain","domains"),("entity","entities"),("entity","cleanup_new_entities"),("unit","excluded_measurements")):
+        values = raw.get(key, [])
+        require(isinstance(values,list))
+        for value in values:
+            name(value)
+            if field=="unit" and value not in known:
+                continue
+            old = rules.get((field,value))
+            if old and old["action"]=="exclude":
+                continue
+            replaced += int(bool(old))
+            added += int(not old)
+            rules[field,value] = dict(field=field,value=value,action="exclude",group="")
+    cfg["rules"] = list(rules.values())
+    return cfg, (f"{added} neue Ausschlüsse · {replaced} ersetzte Freigaben · "
+                 f"Messwerte ohne HA-Einheit zur Prüfung: {', '.join(sorted(missing)) or 'keine'}")

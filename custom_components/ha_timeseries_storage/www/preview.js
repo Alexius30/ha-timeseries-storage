@@ -20,8 +20,9 @@ async function start(host){
 if(!customElements.get("ha-storage-preview"))customElements.define("ha-storage-preview",class extends HTMLElement{
   set hass(value){this._hass=value;this.ready?.()}
   get hass(){return this._hass}
+  disconnectedCallback(){this.cleanup?.()}
   connectedCallback(){
+    this.resume?.();
     if(!this.started){this.started=true;start(this)}
   }
 });
-

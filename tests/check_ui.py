@@ -77,7 +77,7 @@ with sync_playwright() as pw:
     sys.path.insert(0,str(Path.cwd()))
     from custom_components.ha_timeseries_storage.configuration import defaults, evaluate, snapshot
     rows=[dict(entity="sensor.grid",name="Netzleistung",unit="W",device="goe",integration="mqtt",labels=["energy"])]
-    state=dict(config=defaults(),revision=0,known=None,version="0.1.0b8",events=[],
+    state=dict(config=defaults(),revision=0,known=None,version="0.1.0b9",events=[],
                names={"device":{"goe":"Wallbox"},"label":{"energy":"Energie"}})
     def call(msg):
         if msg["type"]=="ha_ui_core_alexius30/logs":
@@ -98,6 +98,8 @@ with sync_playwright() as pw:
     page.evaluate("document.querySelector('ha-storage-preview').hass={callWS:window.testRequest}")
     def click(name):
         page.get_by_role("button",name=name,exact=True).click()
+        if page.locator("dialog[open]").count():
+            page.get_by_role("button",name="Entwurf behalten und wechseln").click()
     def visible(value):
         page.get_by_text(value,exact=True).first.wait_for()
     def fits():
@@ -107,7 +109,7 @@ with sync_playwright() as pw:
     visible("Kombinierte Filter · 0")
     assert not page.get_by_role("alert").count()
     click("Erstbestand bestätigen")
-    visible("Version 0.1.0b8 · Stand 1")
+    visible("Version 0.1.0b9 · Stand 1")
     fits()
     rows.append(dict(rows[0],entity="sensor.pv",name="PV"))
     click("Aktualisieren")
@@ -119,16 +121,16 @@ with sync_playwright() as pw:
     page.get_by_label("Kategoriename").fill("Umwelt")
     click("Kategorie hinzufügen")
     visible("Entwurf geprüft · noch nicht gespeichert.")
-    click("Neue Gruppe")
-    page.get_by_label("Gruppenname").fill("Schnell")
+    click("Neues Profil")
+    page.get_by_label("Profilname").fill("Schnell")
     page.get_by_label("Sekunden",exact=True).fill("10")
-    click("Gruppe hinzufügen")
+    click("Profil hinzufügen")
     fits()
     click("Filter")
     click("Alle anzeigen")
     for field in ("device","label","integration","unit","entity"):
         page.get_by_label("Filtertyp").select_option(field)
-    page.get_by_label("Gruppe sensor.grid").select_option(label="Schnell")
+    page.get_by_label("Profil sensor.grid").select_option(label="Schnell · 10 s")
     click("Vorschau prüfen")
     page.get_by_text("Freigegeben · 10 s",exact=False).first.wait_for()
     fits()
@@ -136,17 +138,17 @@ with sync_playwright() as pw:
     visible("Keine passenden Ereignisse.")
     page.get_by_label("Standardintervall in Sekunden").fill("30")
     click("Speichern")
-    visible("Version 0.1.0b8 · Stand 2")
+    visible("Version 0.1.0b9 · Stand 2")
     assert state["config"]["interval"]==30
     assert state["config"]["rules"][0]["group"]==state["config"]["groups"][0]["id"]
     click("Filter")
-    page.get_by_label("Filter sensor.pv",exact=True).select_option("exclude")
+    click("Ausschließen sensor.pv")
     visible("Entwurf geprüft · noch nicht gespeichert.")
     click("Alle Treffer")
-    page.get_by_label("Sammelgruppe").select_option(label="Schnell")
+    page.get_by_label("Sammelprofil").select_option(label="Schnell · 10 s")
     click("Auf Auswahl anwenden")
     click("Vorschau prüfen")
-    assert page.get_by_label("Filter sensor.pv",exact=True).input_value()=="exclude"
+    assert page.get_by_role("button",name="Ausschließen sensor.pv").get_attribute("aria-pressed")=="true"
     fits()
     assert not errors,errors
     click("Übersicht")

@@ -55,3 +55,18 @@ class Profiles(unittest.TestCase):
             for value in (None, {}, [None]):
                 with self.subTest(field=field, value=value), self.assertRaises(ValueError):
                     evaluate({**defaults(), field: value}, [], None)
+
+    def test_import_idempotent_and_exclusions(self):
+        from custom_components.ha_timeseries_storage.configuration import import_filters
+        raw=dict(entities=["sensor.old"], domains=["camera"], excluded_measurements=["%","unknown"],
+                 additional_entity_rules={"sample":r"sensor\.a"}, review_old_trackers=["device_tracker.old"],
+                 excluded_state_fields=["private_field"])
+        self.add("entity","sensor.a",1)
+        cfg,_=import_filters(self.cfg,raw,[self.row])
+        self.assertEqual(cfg,import_filters(cfg,raw,[self.row])[0])
+        self.assertEqual(evaluate(cfg,[self.row],None)[1]["sensor.a"]["status"],"excluded")
+        self.assertFalse(any(r["value"] in ("unknown","private_field","device_tracker.old") for r in cfg["rules"]))
+        self.assertEqual(len(self.cfg["rules"]),1)
+        raw["additional_entity_rules"]={"bad":"(a+)+"}
+        with self.assertRaises(ValueError):
+            evaluate(import_filters(defaults(),raw,[])[0],[],None)
