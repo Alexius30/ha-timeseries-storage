@@ -4,7 +4,7 @@ from collections import deque
 from datetime import datetime, timezone
 import logging
 
-from .configuration import defaults, evaluate, snapshot, require
+from .configuration import defaults, evaluate, migrate, snapshot, require
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -45,7 +45,7 @@ class Preferences:
             if action != "read":
                 require(msg.get("revision") == data["revision"], "Zwischenzeitlich geändert. Bitte neu laden.")
                 require("config" in msg)
-            config = data["config"] if action == "read" else msg["config"]
+            config = data["config"] if action == "read" else migrate(msg["config"])
             rows, names = get_inventory()
             known = data["known"]
             baseline = {k: set(v) for k, v in known.items()} if known is not None else None
@@ -60,7 +60,8 @@ class Preferences:
                     next_known = snapshot(values)
                 elif known is not None:
                     for rule in config["rules"]:
-                        baseline[rule["field"]].add(rule["value"])
+                        if rule["field"] != "combined":
+                            baseline.setdefault(rule["field"], set()).add(rule["value"])
                     next_known = snapshot(baseline)
                 old_plans = data["config"]["plans"]
                 for plan in config["plans"]:

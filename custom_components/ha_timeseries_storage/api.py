@@ -3,7 +3,7 @@ import logging
 
 import voluptuous as vol
 from homeassistant.components import websocket_api
-from homeassistant.helpers import device_registry as dr, entity_registry as er, label_registry as lr
+from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er, label_registry as lr
 from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_integration
 
@@ -24,11 +24,13 @@ def inventory(hass):
         device = devices.get(device_id) if device_id else None
         unit = state.attributes.get("unit_of_measurement")
         rows.append({"entity": state.entity_id, "name": state.name,
+                     "domain": state.domain, "area": (entry.area_id if entry else None) or (device.area_id if device else None),
+                     "device_class": state.attributes.get("device_class"), "state_class": state.attributes.get("state_class"),
                      "device": device_id, "integration": entry.platform if entry else None,
                      "unit": unit if isinstance(unit, str) and unit.strip() else None,
                      "labels": sorted(set(entry.labels if entry else ()) |
                                       set(device.labels if device else ()))})
-    return rows, {"device": {k: v.name_by_user or v.name or k for k, v in devices.items()},
+    return rows, {"area": {k: v.name for k,v in ar.async_get(hass).areas.items()}, "device": {k: v.name_by_user or v.name or k for k, v in devices.items()},
                   "label": {k: v.name for k, v in labels.items()}}
 
 
@@ -69,5 +71,7 @@ async def setup(hass):
                         lambda: hass.data.get("ha_ui_core_alexius30"))
     saved = await prefs.store.async_load()
     if saved is not None:
+        from .configuration import migrate
+        saved["config"] = migrate(saved["config"])
         prefs.data = saved
     state["preferences"] = prefs

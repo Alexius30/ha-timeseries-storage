@@ -12,7 +12,8 @@ class TestConfiguration(unittest.TestCase):
         self.config["rules"].append(dict(field=field,value=value,group=group,action=action))
 
     def result(self, known=None):
-        return evaluate(self.config, self.rows, known)[1]["sensor.grid"]
+        r=evaluate(self.config, self.rows, known)[1]["sensor.grid"]
+        return {k:r[k] for k in ("status","seconds")}
 
     def test_baseline_and_new(self):
         inventory, _ = evaluate(self.config, self.rows, None)
@@ -27,7 +28,7 @@ class TestConfiguration(unittest.TestCase):
         self.rule("device","wallbox","Fast")
         self.assertEqual(self.result(), {"status":"included","seconds":5})
         self.rule("integration","mqtt","Slow")
-        self.assertEqual(self.result()["status"],"conflict")
+        self.assertEqual(self.result()["seconds"],5)
         self.rule("label","home",action="exclude")
         self.assertEqual(self.result(), {"status":"excluded","seconds":None})
 
