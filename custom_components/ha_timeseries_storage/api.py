@@ -54,6 +54,7 @@ async def configuration(hass, connection, msg):
         prefs.log("warning", "config.invalid", str(exc))
         connection.send_error(msg["id"], "invalid_config", str(exc))
     except Exception:
+        _LOGGER.exception("Konfigurationszugriff fehlgeschlagen")
         prefs.log("error", "config.failed", "Zugriff fehlgeschlagen.")
 
         connection.send_error(msg["id"], "failed", "Zugriff fehlgeschlagen. HA-Protokoll prüfen.")
@@ -61,17 +62,38 @@ async def configuration(hass, connection, msg):
         connection.send_result(msg["id"], result)
 
 
+@websocket_api.websocket_command({vol.Required("type"): DOMAIN + "/ui_failure"})
+@websocket_api.async_response
+async def ui_failure(hass, connection, msg):
+    if not connection.user.is_admin:
+        connection.send_error(msg["id"], "unauthorized", "Administratorrechte erforderlich.")
+        return
+    prefs = hass.data[DOMAIN].get("preferences")
+    if prefs and hass.loop.time() >= getattr(prefs, "next_report", 0):
+        prefs.next_report = hass.loop.time() + 60
+        prefs.log("error", "ui.failed", "Darstellung fehlgeschlagen")
+    connection.send_result(msg["id"])
+
+
 async def setup(hass):
     state = hass.data[DOMAIN]
     if not state.get("registered"):
         websocket_api.async_register_command(hass, configuration)
+        websocket_api.async_register_command(hass, ui_failure)
         state["registered"] = True
     version = str((await async_get_integration(hass, DOMAIN)).version)
     prefs = Preferences(Store(hass, 1, DOMAIN + ".preferences"), version,
                         lambda: hass.data.get("ha_ui_core_alexius30"))
-    saved = await prefs.store.async_load()
-    if saved is not None:
-        from .configuration import migrate
-        saved["config"] = migrate(saved["config"])
-        prefs.data = saved
+    try:
+        saved = await prefs.store.async_load()
+        if saved is not None:
+            from .configuration import migrate, evaluate
+            saved["config"] = migrate(saved["config"])
+            evaluate(saved["config"], [], None)
+            prefs.data = saved
+    except Exception:
+        prefs.log("fatal", "startup.failed", "Start abgebrochen, gespeicherte Einstellungen unverändert")
+        raise
     state["preferences"] = prefs
+    prefs.forward("startup.failed", "fatal", resolved=True)
+    prefs.log("info", "storage.started", "Timeseries gestartet")

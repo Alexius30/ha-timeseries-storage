@@ -21,14 +21,23 @@ export function configure(host,ui){
     conflict: "Intervallkonflikt",
   };
   const source="ha_timeseries_storage";
+  let blocked=false;
   openStorage(host,ui,{source,fields,states,title:"Timeseries Storage",
     pages:[[0,"Übersicht","view-dashboard"],[1,"Datenverwaltung","database"],
       [4,"Speicherintervalle","timer"],[2,"Filter","filter"],[3,"Einstellungen","cog"]],
+    reportFailure(){
+      if(blocked)return;
+      host.hass.callWS({type:source+"/ui_failure"}).catch(()=>console.warn("Lokales UI-Protokoll nicht erreichbar"));
+    },
     requestData(action,config,revision,reviewed){
       const payload={type:source+"/configuration",action};
       if(action!=="read")Object.assign(payload,{config,revision});
       if(reviewed)payload.reviewed=reviewed;
-      return host.hass.callWS(payload);
+      if(blocked)throw Error("Zugriff gesperrt. Berechtigungen prüfen und neu laden.");
+      return host.hass.callWS(payload).catch(error=>{
+        if(["unauthorized","invalid_auth"].includes(error?.code))blocked=true;
+        throw error;
+      });
     }
   });
 }

@@ -77,7 +77,7 @@ with sync_playwright() as pw:
     sys.path.insert(0,str(Path.cwd()))
     from custom_components.ha_timeseries_storage.configuration import defaults, evaluate, snapshot
     rows=[dict(entity="sensor.grid",name="Netzleistung",unit="W",device="goe",integration="mqtt",labels=["energy"])]
-    state=dict(config=defaults(),revision=0,known=None,version="0.1.0b6",events=[],
+    state=dict(config=defaults(),revision=0,known=None,version="0.1.0b8",events=[],
                names={"device":{"goe":"Wallbox"},"label":{"energy":"Energie"}})
     def call(msg):
         if msg["type"]=="ha_ui_core_alexius30/logs":
@@ -104,8 +104,10 @@ with sync_playwright() as pw:
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.locator("main.page > #main-navigation [aria-current=page]").wait_for()
     page.locator("main.page > #view .metric.card").first.wait_for()
+    visible("Kombinierte Filter · 0")
+    assert not page.get_by_role("alert").count()
     click("Erstbestand bestätigen")
-    visible("Version 0.1.0b6 · Stand 1")
+    visible("Version 0.1.0b8 · Stand 1")
     fits()
     rows.append(dict(rows[0],entity="sensor.pv",name="PV"))
     click("Aktualisieren")
@@ -134,7 +136,7 @@ with sync_playwright() as pw:
     visible("Keine passenden Ereignisse.")
     page.get_by_label("Standardintervall in Sekunden").fill("30")
     click("Speichern")
-    visible("Version 0.1.0b6 · Stand 2")
+    visible("Version 0.1.0b8 · Stand 2")
     assert state["config"]["interval"]==30
     assert state["config"]["rules"][0]["group"]==state["config"]["groups"][0]["id"]
     click("Filter")
@@ -146,5 +148,12 @@ with sync_playwright() as pw:
     click("Vorschau prüfen")
     assert page.get_by_label("Filter sensor.pv",exact=True).input_value()=="exclude"
     fits()
+    assert not errors,errors
+    click("Übersicht")
+    page.once("dialog", lambda dialog: dialog.accept())
+    state["config"]["rules"].append(dict(field="combined",value='[["unit","W"],["device","goe"]]',action="include",group=""))
+    click("Aktualisieren")
+    visible("Kombinierte Filter · 1")
+    assert not page.get_by_role("alert").count()
     assert not errors,errors
     browser.close()

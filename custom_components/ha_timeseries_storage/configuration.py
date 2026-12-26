@@ -30,7 +30,7 @@ def evaluate(config, rows, known):
     require(isinstance(config, dict) and config.keys() == defaults().keys())
     seconds(config["interval"])
     require(type(config["review_days"]) is int and 1 <= config["review_days"] <= 36500)
-    require(type(config["provisional"]) is bool and config["log_level"] in ("info", "warning", "error"))
+    require(type(config["provisional"]) is bool and config["log_level"] in ("info", "warning", "error", "critical", "fatal"))
     priority = config["priority"]
     require(isinstance(priority,list) and all(isinstance(k, str) for k in priority) and sorted(priority)==sorted(ORDER))
     groups, categories = {}, {}

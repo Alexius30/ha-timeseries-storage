@@ -4,7 +4,7 @@ Eigenständige Home-Assistant-Integration für TimescaleDB.  Noch keine produkti
 
 ## Konfiguration ab 0.1.0b6
 
-HA UI Core · Alexius30 ab 0.1.0b5 und Timeseries Storage installieren, neu starten
+HA UI Core · Alexius30 ab 0.1.0b7 und Timeseries Storage installieren, neu starten
 und beide Integrationen einrichten. Die Seitenleiste öffnet für Administratoren
 eine Konfiguration mit echten HA-Metadaten. Die separate statische Vorschau
 unter /ha-timeseries-storage-preview/index.html bleibt bei Beispieldaten.
@@ -61,3 +61,13 @@ für das HA-Protokoll und den bisherigen Puffer. Ist nur die ältere UI-API v1
 installiert oder das Logcenter nicht erreichbar, bleibt die lokale Ansicht aktiv.
 Die zentrale Protokollierung ist keine Voraussetzung für das Speichern.
 
+### Betriebsdiagnose und Freigabe
+
+Fatal kennzeichnet Systemrisiken wie eine erkannte Anmeldeschleife, den Ausfall
+einer Integration oder eine Gefährdung des HA-Servers. Ein einzelner fehlender
+Zugriff ist kein Nachweis einer IP-Sperre. Bei abgewiesenem Zugriff werden
+weitere automatische Abrufe der betroffenen Ansicht unterbunden.
+
+Nach erfolgreicher Main-Prüfung übernimmt release.yml die geprüfte Version.
+Der Lauf prüft Veröffentlichung, Vorabstatus und Tag-Ziel. Bei Unterbrechung
+den Veröffentlichungslauf erneut starten. Bestehende Tags bleiben unverändert.
