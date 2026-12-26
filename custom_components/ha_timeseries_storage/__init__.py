@@ -1,4 +1,4 @@
-"""Admin demo panel. The public static directory contains only code and example data."""
+"""Admin configuration panel. The public static directory contains only code and example data."""
 from pathlib import Path
 
 
@@ -15,14 +15,17 @@ async def async_setup_entry(hass, entry):
         await hass.http.async_register_static_paths([
             StaticPathConfig(STATIC, str(Path(__file__).parent / "www"), False)
         ])
-        hass.data[DOMAIN] = True
+        hass.data[DOMAIN] = {}
+    from .api import setup
+    await setup(hass)
+    version = hass.data[DOMAIN]["preferences"].version
     frontend.async_register_built_in_panel(
         hass, component_name="custom", frontend_url_path=PANEL,
         sidebar_title="Timeseries Storage", sidebar_icon="mdi:database-outline",
         require_admin=True,
         config={"_panel_custom": {
             "name": "ha-storage-preview", "embed_iframe": False,
-            "trust_external": False, "module_url": f"{STATIC}/preview.js",
+            "trust_external": False, "module_url": f"{STATIC}/preview.js?v={version}",
             "handle_safe_area": False,
         }},
     )
@@ -32,5 +35,6 @@ async def async_setup_entry(hass, entry):
 async def async_unload_entry(hass, entry):
     from homeassistant.components import frontend
 
+    hass.data[DOMAIN].pop("preferences", None)
     frontend.async_remove_panel(hass, PANEL, warn_if_unknown=False)
     return True
