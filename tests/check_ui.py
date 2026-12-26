@@ -98,7 +98,7 @@ with sync_playwright() as pw:
     page.evaluate("document.querySelector('ha-storage-preview').hass={callWS:window.testRequest}")
     def click(name):
         page.get_by_role("button",name=name,exact=True).click()
-        if page.locator("dialog[open]").count():
+        if page.get_by_role("button",name="Entwurf behalten und wechseln").count():
             page.get_by_role("button",name="Entwurf behalten und wechseln").click()
     def visible(value):
         page.get_by_text(value,exact=True).first.wait_for()
@@ -138,12 +138,22 @@ with sync_playwright() as pw:
     visible("Version 0.1.0b9 · Stand 2")
     assert state["config"]["interval"]==30
     assert state["config"]["rules"][0]["group"]==state["config"]["groups"][0]["id"]
+    click("Speicherprofile")
+    page.locator(".item").get_by_role("button",name="Bearbeiten",exact=True).first.click()
+    page.get_by_label("Sekunden",exact=True).fill("20")
+    click("Übernehmen")
+    page.locator(".volume .decrease").wait_for()
+    assert "4320" in "".join(page.locator(".volume .decrease").inner_text().split())
     click("Filter")
     click("Ausschließen sensor.pv")
     visible("Entwurf geprüft · noch nicht gespeichert.")
-    page.locator("summary",has_text="Sammelvergabe").click()
+    page.get_by_label("Auswahl sensor.grid").check()
+    assert page.locator(".bulk-panel[open]").count()
+    click("Auswahl leeren")
+    assert not page.locator(".bulk-panel[open]").count()
+    page.get_by_label("Auswahl sensor.grid").check()
     click("Alle Treffer")
-    page.get_by_label("Sammelprofil").select_option(label="Schnell · 10 s")
+    page.get_by_label("Sammelprofil").select_option(label="Schnell · 20 s")
     click("Auf Auswahl anwenden")
     click("Vorschau prüfen")
     assert page.get_by_role("button",name="Ausschließen sensor.pv").get_attribute("aria-pressed")=="true"
@@ -180,5 +190,34 @@ with sync_playwright() as pw:
             page.locator(".draft-strip summary").click()
             assert "0 → 0 / Tag" in page.locator(".draft-strip").inner_text()
             page.locator(".draft-strip summary").click()
+    page.get_by_label("Filtertyp").select_option("device")
+    page.get_by_label("Filterstatus").select_option("unselected")
+    assert page.get_by_text("Testgerät",exact=True).count()==1
+    page.get_by_label("Filterstatus").select_option("mixed")
+    assert "Gemischt" in page.locator(".filter-row").first.inner_text()
+    page.get_by_label("Filterstatus").select_option("")
+    click("Ausschließen test")
+    page.locator('[aria-label="Ausschließen test"][aria-pressed=true]').wait_for()
+    click("Ausschließen test")
+    page.get_by_role("dialog").get_by_text("Abbrechen").click()
+    assert page.get_by_label("Ausschließen test").get_attribute("aria-pressed")=="true"
+    click("Ausschließen test")
+    page.get_by_role("dialog").get_by_text("Entfernen",exact=True).click()
+    page.locator('[aria-label="Ausschließen test"][aria-pressed=false]').wait_for()
+    page.locator(".volume").wait_for()
+    assert page.locator(".volume").bounding_box()["y"] < 620
+    page.evaluate("""() => {
+      const host=document.querySelector('ha-storage-preview');
+      host.hass={callWS:msg=>msg.action==="save"?new Promise((_,reject)=>{
+        window.rejectSave=()=>reject(new Error("Testfehler"));
+      }):window.testRequest(msg)};
+    }""")
+    click("Speichern")
+    page.locator(".busy-indicator").wait_for()
+    assert page.locator("main").evaluate("m=>m.inert")
+    page.evaluate("window.rejectSave()")
+    page.locator(".busy-indicator").wait_for(state="hidden")
+    assert page.get_by_role("button",name="Speichern",exact=True).is_enabled()
+    assert "Entwurf behalten" in page.locator(".draft-strip").inner_text()
     assert not errors,errors
     browser.close()
