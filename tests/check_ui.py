@@ -1,12 +1,13 @@
 """Run with Playwright and local Chromium from the repository root."""
+import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 www = Path("custom_components/ha_timeseries_storage/www")
-source = (www/"ui-core.mjs").read_text() + "\n" + (www/"preview.mjs").read_text().split("\n",1)[1]
+source = "const el=element;\n" + (www/"ui-core.mjs").read_text() + "\n" + (www/"preview.mjs").read_text().split("\n",1)[1]
 html = Path("preview.html").read_text().replace(' src="./'+str(www)+'/preview.mjs">','>'+source)
 with sync_playwright() as pw:
-    browser = pw.chromium.launch()
+    browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
     page = browser.new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
