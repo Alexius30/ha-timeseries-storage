@@ -43,10 +43,18 @@ jobs:
             if [[ -f "$f" ]]; then node --input-type=module --check < "$f"; fi
           done
           python -m unittest discover -s tests -v
+      - name: Check out tested UI Core for browser tests only
+        uses: actions/checkout@v6
+        with:
+          repository: Alexius30/ha-ui-core-alexius30
+          ref: 30718f7aa9729d4e9d01c7f19421f1f9cf6dc3a3
+          path: ha-ui-core-alexius30
+          persist-credentials: false
       - name: Browser layout and interaction tests
         run: |
           python -m playwright install --with-deps chromium
           python tests/check_ui.py
+          mv ha-ui-core-alexius30 "$RUNNER_TEMP/ui-core-tested"
       - uses: home-assistant/actions/hassfest@master
       - uses: hacs/action@main
         with:

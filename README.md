@@ -9,7 +9,16 @@ Eigenständige Home-Assistant-Integration für TimescaleDB.  Noch keine produkti
 - Nach erfolgreichem Live-Start InfluxDB vom bestätigten Migrationsende bis exklusiv zum Live-Start nachtragen. Zeitgrenzen und Filter prüfen, wiederholbare Übernahme und Abgleich vor Abschaltung. Recorder unverändert lassen.
 
 ## Gemeinsame Oberfläche
-Aus ha-energy-manager/www die allgemeinen Teile von metric, section, editorSection und choiceList herauslösen. Gemeinsame versionierte Quelle, lokales Bundle je Integration. HA-Themes und Karten über Adapter. Vorschau und HA laden denselben Build. Screenshot-Tests für Mobil/Desktop, hell/dunkel, lange Namen, Fehler und leere Listen. Charts zunächst erhalten. Externe Leser erst später anbinden.
+
+1. [HA UI Core · Alexius30](https://github.com/Alexius30/ha-ui-core-alexius30) ab 0.1.0b3 und Timeseries Storage ab 0.1.0b3 über HACS installieren.
+2. HA neu starten und beide Integrationen unter Geräte & Dienste hinzufügen, soweit noch nicht eingerichtet.
+3. Als Administrator **Timeseries Storage** in der Seitenleiste öffnen. Bei einem älteren Frontend die Seite neu laden.
+
+Die interaktive Vorschau verwendet Beispieldaten. Auswahl und Intervalle werden nicht gespeichert.
+Aufzeichnung, Recorder und Datenbank bleiben unberührt. Es gibt keine lokale Kopie der Grafikbibliothek.
+Für lokale Tests das UI-Core-Repository im Unterordner ha-ui-core-alexius30 bereitstellen und
+`python preview.py` ausführen. Die statische Vorschau unter /ha-timeseries-storage-preview/index.html
+enthält ausschließlich Beispieldaten und ist bis zum HA-Neustart auch nach Entfernen erreichbar.
 
 ## Versionen und Releases
 

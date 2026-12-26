@@ -1,18 +1,27 @@
 """Run with Playwright and local Chromium from the repository root."""
-import os
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
+from os import environ
+
+core = Path(environ.get("UI_CORE","ha-ui-core-alexius30"))/"custom_components/ha_ui_core_alexius30/www"
 www = Path("custom_components/ha_timeseries_storage/www")
-source = "const el=element;\n" + (www/"ui-core.mjs").read_text() + "\n" + (www/"preview.mjs").read_text().split("\n",1)[1]
-html = Path("preview.html").read_text().replace(' src="./'+str(www)+'/preview.mjs">','>'+source)
+url="http://localhost/ha-timeseries-storage-preview/index.html"
+html=(www/"index.html").read_text()
 with sync_playwright() as pw:
-    browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM"))
+    browser = pw.chromium.launch(executable_path=environ.get("CHROMIUM"))
     page = browser.new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.set_default_timeout(2500)
-    page.set_content(html)
+    page.route("**/*",lambda r:r.abort())
+    for directory,prefix in [(core,"ha-ui-core-alexius30"),(www,"ha-timeseries-storage-preview")]:
+        for file in directory.glob("*"):
+            page.route("http://localhost/"+prefix+"/"+file.name,lambda r,request,f=file:r.fulfill(path=f))
+    page.goto("http://localhost/ha-ui-core-alexius30/index.html")
+    page.get_by_role("button",name="Speicher",exact=True).click()
+    assert "Datenbankspeicher" in page.locator(".bar").inner_text()
+    page.goto(url)
     page.locator("main").wait_for()
     for width in [1280,360,320]:
         page.set_viewport_size({"width":width,"height":920})
@@ -26,11 +35,41 @@ with sync_playwright() as pw:
     page.get_by_label("Garage").select_option("2")
     assert page.locator(".item").count()==1
     page.goto("about:blank")
-    page.set_content(html.replace("<ha-storage-preview>",'<ha-storage-preview data-extra="10000">'))
+    page.route(url,lambda r:r.fulfill(content_type="text/html",body=html.replace("<ha-storage-preview>",'<ha-storage-preview data-extra="10000">')))
+    page.goto(url)
     page.locator(".item").first.wait_for()
     assert page.locator(".item").count()==20
     page.get_by_role("searchbox").fill("Messstelle 9999")
     page.get_by_text("Messstelle 9999",exact=False).first.wait_for()
     assert page.locator(".item").count()==1
+    assert not errors, errors
+    page.route("**/v1.js",lambda r:r.abort())
+    page.reload()
+    page.get_by_text("fehlt oder ist inkompatibel", exact=False).wait_for()
+    assert not errors, errors
+    page.unroute("**/v1.js")
+    page.get_by_role("button",name="Seite neu laden").click()
+    page.locator("main").wait_for()
+    page.locator(".scrub").press("Home")
+    assert "780" in page.locator("output").inner_text()
+    assert not errors, errors
+    # Simulate the HA panel host, including detach/reattach and sidebar navigation.
+    page.evaluate("""() => {
+      const panel = document.createElement('ha-storage-preview');
+      panel.panel = {};
+      document.body.replaceChildren(panel);
+      panel.remove();
+      document.body.append(panel);
+      document.addEventListener('hass-toggle-menu', () => document.title = 'menu', {once:true});
+    }""")
+    page.get_by_role("button", name="Menü").click()
+    assert page.title()=="menu"
+    assert page.locator("main").count()==1
+    page.get_by_role("searchbox").fill("kein treffer")
+    page.get_by_text("Keine Treffer", exact=True).wait_for()
+    assert not errors, errors
+    page.route("**/v1.js",lambda r:r.fulfill(content_type="text/javascript",body="export const apiVersion=1"))
+    page.reload()
+    page.get_by_role("alert").wait_for()
     assert not errors, errors
     browser.close()
