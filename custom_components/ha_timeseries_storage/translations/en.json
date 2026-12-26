@@ -4,10 +4,34 @@
       "user": {
         "title": "HA Timeseries Storage",
         "description": "Configure recording rules locally. No measurements will be written."
+      },
+      "reconfigure": {
+        "title": "PostgreSQL · ha_history",
+        "description": "Read only as timeseries_storage. Enter password for each test. Uncheck and submit to forget credentials. TLS prefer permits unencrypted connections.",
+        "data": {
+          "enabled": "Enable and test read access",
+          "host": "Host",
+          "port": "Port",
+          "ssl": "TLS",
+          "password": "Password"
+        }
       }
     },
     "abort": {
-      "already_configured": "Already configured."
+      "already_configured": "Already configured.",
+      "reconfigure_successful": "Settings updated."
+    },
+    "error": {
+      "disabled": "Password required",
+      "identity": "Unexpected database, role or transaction",
+      "unsafe": "Membership or excessive privileges",
+      "extension": "TimescaleDB missing",
+      "schema": "Check schema and read privileges",
+      "hypertable": "Missing hypertable",
+      "timeout": "Timeout",
+      "auth": "Authentication failed",
+      "permission": "Missing read privileges",
+      "connection": "Connection or query failed"
     }
   }
 }

@@ -19,7 +19,7 @@ unter /ha-timeseries-storage-preview/index.html bleibt bei Beispieldaten.
   übernimmt die Umstellung dauerhaft.
 - Datenverwaltung:
   Fehlende IDs sind Prüfkandidaten, kein Nachweis veralteter Messdaten.
-  Quell- und Ziel-IDs können nur vorgemerkt werden. Keine Datenbankverbindung,
+  Quell- und Ziel-IDs können nur vorgemerkt werden. Im Filtereditor keine Datenbankverbindung,
   Altersabfrage, Zusammenführung, Aufzeichnung oder Löschung.
 - Filter: Ausschlüsse übersteuern alle Freigaben. Eine Gruppenzuweisung
   gibt den Eintrag frei. Sammelaktionen lassen vorhandene Ausschlüsse bestehen.
@@ -82,3 +82,21 @@ erhalten. Attribute sind keine Entitätsfilter. Muster gelten für die gesamte I
 Der eigene JSON-Export ersetzt beim Einlesen Profile, Kategorien, Filter,
 Standardintervall und Prioritäten im Entwurf. Er enthält persönliche Metadaten.
 Nur lokal aufbewahren. Noch keine Messwertaufzeichnung.
+
+## Optionaler PostgreSQL-Lesetest
+
+HA UI Core mit PR #8 zuerst installieren. Die Konfiguration bleibt ohne Datenbank nutzbar.
+Unter Einstellungen → Geräte & Dienste → HA Timeseries Storage → ⋮ → Neu konfigurieren
+den Lesezugriff aktivieren, Host und Port prüfen und das Passwort der Rolle
+`timeseries_storage` eingeben. Ziel ist fest `ha_history` auf PostgreSQL 18 mit
+TimescaleDB. Nur CONNECT, USAGE auf public sowie SELECT auf public.entities und
+public.measurements benötigt. Keine zusätzlichen Rollen vergeben. TLS prefer kann auf
+Klartext zurückfallen. Bei vertrauenswürdigem Serverzertifikat verify-full wählen.
+Das Passwort liegt im HA-Konfigurationseintrag. Zugriff auf HA-Sicherungen schützen.
+
+Beim Speichern und auf ausdrücklichen Klick unter Timeseries Storage → Datenverwaltung
+→ Lesetest starten wird jeweils eine kurzlebige Verbindung geöffnet. Die Prüfung umfasst
+die Rolle, ausgewählte effektive Rechte, Spaltentypen, Hypertable und bis zu zehn
+Messpunkte. Keine Hintergrundabfragen und keine Datenbankänderungen.
+Ein Timeout bei großen Beständen erfordert eine Prüfung der Abfrageplanung.
+Zum Entfernen der Zugangsdaten erneut konfigurieren, Haken entfernen und absenden.

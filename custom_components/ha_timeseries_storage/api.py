@@ -1,5 +1,7 @@
 """Admin-only metadata inventory and atomic local preferences."""
 import logging
+import asyncio
+from .database import CheckError, probe
 
 import voluptuous as vol
 from homeassistant.components import websocket_api
@@ -80,6 +82,7 @@ async def setup(hass):
     if not state.get("registered"):
         websocket_api.async_register_command(hass, configuration)
         websocket_api.async_register_command(hass, ui_failure)
+        websocket_api.async_register_command(hass, history_probe)
         state["registered"] = True
     version = str((await async_get_integration(hass, DOMAIN)).version)
     prefs = Preferences(Store(hass, 1, DOMAIN + ".preferences"), version,
@@ -103,3 +106,27 @@ async def setup(hass):
         ("entity_registry_updated","device_registry_updated","area_registry_updated","label_registry_updated")]
     prefs.forward("startup.failed", "fatal", resolved=True)
     prefs.log("info", "storage.started", "Timeseries gestartet")
+
+
+@websocket_api.websocket_command({vol.Required("type"): DOMAIN + "/history_probe"})
+@websocket_api.async_response
+async def history_probe(hass, connection, msg):
+    if not connection.user.is_admin:
+        connection.send_error(msg["id"], "unauthorized", "Administratorrechte erforderlich.")
+        return
+    runtime = hass.data[DOMAIN]
+    entry = runtime.get("entry")
+    lock = runtime.setdefault("probe_lock", asyncio.Lock())
+    if not entry or lock.locked():
+        connection.send_error(msg["id"], "busy", "Prüfung derzeit nicht möglich.")
+        return
+    async with lock:
+        try:
+            result = await probe(entry.data)
+        except CheckError as exc:
+            connection.send_error(msg["id"], str(exc), "Leseprüfung fehlgeschlagen.")
+        else:
+            if runtime.get("entry") is entry:
+                connection.send_result(msg["id"], result)
+            else:
+                connection.send_error(msg["id"], "unavailable", "Integration neu geladen.")

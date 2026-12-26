@@ -31,6 +31,23 @@ export function configure(host,ui){
   openStorage(host,ui,{source,fields,states,classNames,title:"Timeseries Storage",
     pages:[[0,"Übersicht","view-dashboard"],[2,"Filter","filter"],[4,"Speicherprofile","timer"],
       [1,"Datenverwaltung","database"],[3,"Einstellungen","cog"]],
+    async readHistory(){
+      if(blocked)throw Error("Zugriff gesperrt.");
+      try {
+        return await host.hass.callWS({type:source+"/history_probe"});
+      } catch(error) {
+        if(["unauthorized","invalid_auth"].includes(error?.code))blocked=true;
+        const messages=new Map(Object.entries({
+          disabled:"Lesezugriff zuerst in Home Assistant über „Neu konfigurieren“ aktivieren.",
+          unsafe:"Prüfung abgebrochen. Rollenmitgliedschaft oder zu hohe Rechte.",
+          permission:"Leserechte fehlen.",auth:"Anmeldung fehlgeschlagen.",
+          schema:"Tabellen und Spaltentypen prüfen.",timeout:"Zeitlimit erreicht.",
+          busy:"Prüfung derzeit nicht möglich.",hypertable:"Hypertable fehlt.",
+          extension:"TimescaleDB fehlt.",identity:"Datenbank oder Rolle prüfen."
+        }));
+        throw Error(messages.get(error?.code) || "Leseprüfung fehlgeschlagen.");
+      }
+    },
     reportFailure(){
       if(blocked)return;
       host.hass.callWS({type:source+"/ui_failure"}).catch(()=>console.warn("Lokales UI-Protokoll nicht erreichbar"));

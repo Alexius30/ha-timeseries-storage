@@ -18,6 +18,7 @@ async def async_setup_entry(hass, entry):
         hass.data[DOMAIN] = {}
     from .api import setup
     await setup(hass)
+    hass.data[DOMAIN]["entry"] = entry
     version = hass.data[DOMAIN]["preferences"].version
     frontend.async_register_built_in_panel(
         hass, component_name="custom", frontend_url_path=PANEL,
@@ -38,5 +39,6 @@ async def async_unload_entry(hass, entry):
     for stop in hass.data[DOMAIN].pop("listeners", []):
         stop()
     hass.data[DOMAIN].pop("preferences", None)
+    hass.data[DOMAIN].pop("entry", None)
     frontend.async_remove_panel(hass, PANEL, warn_if_unknown=False)
     return True

@@ -4,10 +4,34 @@
       "user": {
         "title": "HA Timeseries Storage",
         "description": "Aufzeichnungsregeln lokal konfigurieren. Es werden keine Messwerte geschrieben."
+      },
+      "reconfigure": {
+        "title": "PostgreSQL · ha_history",
+        "description": "Nur Lesen mit timeseries_storage. Passwort für jeden Test neu eingeben. Haken entfernen und absenden, um die Zugangsdaten zu löschen. TLS prefer erlaubt unverschlüsselte Verbindungen.",
+        "data": {
+          "enabled": "Lesezugriff aktivieren und testen",
+          "host": "Host",
+          "port": "Port",
+          "ssl": "TLS",
+          "password": "Passwort"
+        }
       }
     },
     "abort": {
-      "already_configured": "Bereits eingerichtet."
+      "already_configured": "Bereits eingerichtet.",
+      "reconfigure_successful": "Einstellungen übernommen."
+    },
+    "error": {
+      "disabled": "Passwort fehlt",
+      "identity": "Falsche Datenbank, Rolle oder Transaktion",
+      "unsafe": "Rollenmitgliedschaft oder zu hohe Rechte",
+      "extension": "TimescaleDB fehlt",
+      "schema": "Tabellen, Leserechte oder Spaltentypen prüfen",
+      "hypertable": "Hypertable fehlt",
+      "timeout": "Zeitlimit erreicht",
+      "auth": "Anmeldung fehlgeschlagen",
+      "permission": "Leserechte fehlen",
+      "connection": "Verbindung oder Abfrage fehlgeschlagen"
     }
   }
 }
