@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "HA Timeseries Storage",
-        "description": "Development preview without recording."
+        "description": "Configure recording rules locally. No measurements will be written."
       }
     },
     "abort": {

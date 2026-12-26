@@ -1,0 +1,72 @@
+"""Admin-only metadata inventory and atomic local preferences."""
+import logging
+
+import voluptuous as vol
+from homeassistant.components import websocket_api
+from homeassistant.helpers import device_registry as dr, entity_registry as er, label_registry as lr
+from homeassistant.helpers.storage import Store
+from homeassistant.loader import async_get_integration
+
+from . import DOMAIN
+from .preferences import Preferences
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def inventory(hass):
+    entities = er.async_get(hass).entities
+    devices = dr.async_get(hass).devices
+    labels = lr.async_get(hass).labels
+    rows = []
+    for state in hass.states.async_all():
+        entry = entities.get(state.entity_id)
+        device_id = entry.device_id if entry else None
+        device = devices.get(device_id) if device_id else None
+        unit = state.attributes.get("unit_of_measurement")
+        rows.append({"entity": state.entity_id, "name": state.name,
+                     "device": device_id, "integration": entry.platform if entry else None,
+                     "unit": unit if isinstance(unit, str) and unit.strip() else None,
+                     "labels": sorted(set(entry.labels if entry else ()) |
+                                      set(device.labels if device else ()))})
+    return rows, {"device": {k: v.name_by_user or v.name or k for k, v in devices.items()},
+                  "label": {k: v.name for k, v in labels.items()}}
+
+
+@websocket_api.websocket_command({
+    vol.Required("type"): DOMAIN + "/configuration",
+    vol.Required("action"): vol.In(["read", "preview", "save"]),
+    vol.Optional("revision"): int, vol.Optional("config"): dict, vol.Optional("reviewed"): dict,
+})
+@websocket_api.async_response
+async def configuration(hass, connection, msg):
+    if not connection.user.is_admin:
+        connection.send_error(msg["id"], "unauthorized", "Administratorrechte erforderlich.")
+        return
+    prefs = hass.data[DOMAIN].get("preferences")
+    if prefs is None:
+        connection.send_error(msg["id"], "unavailable", "Integration nicht aktiv.")
+        return
+    try:
+        result = await prefs.request(lambda: inventory(hass), msg)
+    except ValueError as exc:
+        prefs.log("warning", "config.invalid", str(exc))
+        connection.send_error(msg["id"], "invalid_config", str(exc))
+    except Exception:
+        prefs.log("error", "config.failed", "Zugriff fehlgeschlagen.")
+        _LOGGER.exception("Timeseries configuration")
+        connection.send_error(msg["id"], "failed", "Zugriff fehlgeschlagen. HA-Protokoll prüfen.")
+    else:
+        connection.send_result(msg["id"], result)
+
+
+async def setup(hass):
+    state = hass.data[DOMAIN]
+    if not state.get("registered"):
+        websocket_api.async_register_command(hass, configuration)
+        state["registered"] = True
+    version = str((await async_get_integration(hass, DOMAIN)).version)
+    prefs = Preferences(Store(hass, 1, DOMAIN + ".preferences"), version)
+    saved = await prefs.store.async_load()
+    if saved is not None:
+        prefs.data = saved
+    state["preferences"] = prefs

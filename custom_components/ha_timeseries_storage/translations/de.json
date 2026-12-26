@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "HA Timeseries Storage",
-        "description": "Entwicklungsvorschau ohne Datenaufzeichnung."
+        "description": "Aufzeichnungsregeln lokal konfigurieren. Es werden keine Messwerte geschrieben."
       }
     },
     "abort": {

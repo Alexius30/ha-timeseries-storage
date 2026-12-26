@@ -72,4 +72,61 @@ with sync_playwright() as pw:
     page.reload()
     page.get_by_role("alert").wait_for()
     assert not errors, errors
+    # Test the HA-only route against the real Python rule evaluator.
+    import sys
+    sys.path.insert(0,str(Path.cwd()))
+    from custom_components.ha_timeseries_storage.configuration import defaults, evaluate, snapshot
+    rows=[dict(entity="sensor.grid",name="Netzleistung",unit="W",device="goe",integration="mqtt",labels=["energy"])]
+    state=dict(config=defaults(),revision=0,known=None,version="0.1.0b4",events=[],
+               names={"device":{"goe":"Wallbox"},"label":{"energy":"Energie"}})
+    def call(msg):
+        config=msg.get("config",state["config"])
+        inventory,results=evaluate(config,rows,state["known"])
+        if msg["action"]=="save":
+            assert msg["revision"]==state["revision"]
+            state.update(config=config,revision=state["revision"]+1,known=msg.get("reviewed",state["known"]))
+        return dict(state,config=config,rows=rows,inventory=snapshot(inventory),results=results)
+    page.expose_function("testRequest",call)
+    page.unroute("**/v1.js")
+    panel_url="http://localhost/alexius30-timeseries"
+    page.route(panel_url,lambda r:r.fulfill(content_type="text/html",body=html.replace(
+        "./preview.js","/ha-timeseries-storage-preview/preview.js")))
+    page.goto(panel_url)
+    page.evaluate("document.querySelector('ha-storage-preview').hass={callWS:window.testRequest}")
+    def click(name):
+        page.get_by_role("button",name=name,exact=True).click()
+    def visible(value):
+        page.get_by_text(value,exact=True).first.wait_for()
+    def fits():
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    click("Erstbestand bestätigen")
+    visible("Version 0.1.0b4 · Stand 1")
+    fits()
+    rows.append(dict(rows[0],entity="sensor.pv",name="PV"))
+    click("Aktualisieren")
+    visible("1 neu · Entitäten")
+    click("Neue prüfen")
+    assert page.locator(".item").count()==1
+    click("Datenverwaltung")
+    page.get_by_label("Gruppenname").fill("Schnell")
+    page.get_by_label("Sekunden",exact=True).fill("10")
+    click("Gruppe hinzufügen")
+    fits()
+    click("Filter")
+    click("Alle anzeigen")
+    for field in ("device","label","integration","unit","entity"):
+        page.get_by_label("Filtertyp").select_option(field)
+    page.get_by_label("Regel sensor.grid").select_option("include")
+    page.get_by_label("Gruppe sensor.grid").select_option("Schnell")
+    click("Vorschau prüfen")
+    visible("Freigegeben · 10 s")
+    fits()
+    click("Einstellungen")
+    page.get_by_label("Standardintervall in Sekunden").fill("30")
+    click("Speichern")
+    visible("Version 0.1.0b4 · Stand 2")
+    assert state["config"]["interval"]==30
+    assert state["config"]["rules"][0]["group"]=="Schnell"
+    fits()
+    assert not errors,errors
     browser.close()

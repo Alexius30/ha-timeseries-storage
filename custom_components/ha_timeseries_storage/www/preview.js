@@ -3,7 +3,10 @@ async function start(host){
     const ui=await import("/ha-ui-core-alexius30/v1.js");
     if(ui.apiVersion!==1 || !["mount","notice","editor","searchable","chart","metric","card"].every(k=>typeof ui[k]==="function"))
       throw Error("API v1 unvollständig");
-    render(host,ui);
+    if(location.pathname.startsWith("/alexius30-timeseries") || host.hass){
+      const {configure}=await import("./configure.js"+new URL(import.meta.url).search);
+      configure(host,ui);
+    } else render(host,ui);
   } catch(error) {
     const message=document.createElement("p"),retry=document.createElement("button");
     message.role="alert";
@@ -15,6 +18,8 @@ async function start(host){
   }
 }
 if(!customElements.get("ha-storage-preview"))customElements.define("ha-storage-preview",class extends HTMLElement{
+  set hass(value){this._hass=value;this.ready?.()}
+  get hass(){return this._hass}
   connectedCallback(){
     if(!this.started){this.started=true;start(this)}
   }
