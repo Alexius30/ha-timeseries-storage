@@ -102,6 +102,8 @@ with sync_playwright() as pw:
         page.get_by_text(value,exact=True).first.wait_for()
     def fits():
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.locator("main.page > #main-navigation [aria-current=page]").wait_for()
+    page.locator("main.page > #view .metric.card").first.wait_for()
     click("Erstbestand bestätigen")
     visible("Version 0.1.0b6 · Stand 1")
     fits()
