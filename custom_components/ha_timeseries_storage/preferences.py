@@ -4,13 +4,25 @@ from collections import deque
 from datetime import datetime, timezone
 import logging
 
-from .configuration import defaults, evaluate, migrate, snapshot, require
+from .configuration import import_filters, defaults, evaluate, migrate, snapshot, require
 
 _LOGGER = logging.getLogger(__name__)
 
 
+CATEGORIES = {key: title for title, keys in {
+    "Energie": "power energy current voltage apparent_power reactive_power",
+    "Umwelt": "temperature humidity pressure atmospheric_pressure moisture",
+    "Batterie": "battery battery_charging",
+    "Sicherheit": "door window smoke motion opening safety",
+    "Mobilität": "speed distance",
+    "Verbrauch": "water gas volume",
+    "Diagnose": "signal_strength data_rate frequency",
+}.items() for key in keys.split()}
+
+
 class Preferences:
     def __init__(self, store, version, provider=None):
+        self.cache = None
         self.provider = provider
         self.offline = False
         self.new_entities = set()
@@ -55,10 +67,15 @@ class Preferences:
                 require(msg.get("revision") == data["revision"], "Zwischenzeitlich geändert. Bitte neu laden.")
                 require("config" in msg)
             config = data["config"] if action == "read" else migrate(msg["config"])
-            rows, names = get_inventory()
+            if self.cache is None or action in ("read", "save"):
+                self.cache = get_inventory()
+            rows, names = self.cache
+            summary = ""
+            if action == "import":
+                config, summary = import_filters(config, msg.get("filters"), rows)
             known = data["known"]
             baseline = {k: set(v) for k, v in known.items()} if known is not None else None
-            values, results = evaluate(config, rows, baseline)
+            values, results = await asyncio.to_thread(evaluate, config, rows, baseline) if len(rows)>500 else evaluate(config, rows, baseline)
             if baseline is not None:
                 new = values["entity"] - baseline.get("entity", set())
                 if new - self.new_entities:
@@ -102,5 +119,5 @@ class Preferences:
                     _, results = evaluate(config, rows, {k: set(v) for k, v in next_known.items()})
             if action in ("preview", "save"):
                 self.forward("config.invalid", "warning", resolved=True)
-            return {**data, "config": config, "rows": rows, "names": names, "inventory": snapshot(values),
+            return {"categories": CATEGORIES, "summary": summary, **data, "config": config, "rows": rows, "names": names, "inventory": snapshot(values),
                     "results": results, "events": list(self.events), "version": self.version}

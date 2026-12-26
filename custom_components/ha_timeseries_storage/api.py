@@ -36,7 +36,7 @@ def inventory(hass):
 
 @websocket_api.websocket_command({
     vol.Required("type"): DOMAIN + "/configuration",
-    vol.Required("action"): vol.In(["read", "preview", "save"]),
+    vol.Required("action"): vol.In(["read", "preview", "save", "import"]), vol.Optional("filters"): dict,
     vol.Optional("revision"): int, vol.Optional("config"): dict, vol.Optional("reviewed"): dict,
 })
 @websocket_api.async_response
@@ -95,5 +95,11 @@ async def setup(hass):
         prefs.log("fatal", "startup.failed", "Start abgebrochen, gespeicherte Einstellungen unverändert")
         raise
     state["preferences"] = prefs
+    def invalidate(event):
+        prefs.cache = None
+    from homeassistant.core import callback
+    invalidate = callback(invalidate)
+    state["listeners"] = [hass.bus.async_listen(event, invalidate) for event in
+        ("entity_registry_updated","device_registry_updated","area_registry_updated","label_registry_updated")]
     prefs.forward("startup.failed", "fatal", resolved=True)
     prefs.log("info", "storage.started", "Timeseries gestartet")

@@ -4,7 +4,7 @@ Eigenständige Home-Assistant-Integration für TimescaleDB.  Noch keine produkti
 
 ## Konfiguration ab 0.1.0b6
 
-HA UI Core · Alexius30 ab 0.1.0b7 und Timeseries Storage installieren, neu starten
+HA UI Core · Alexius30 ab 0.1.0b8 und Timeseries Storage installieren, neu starten
 und beide Integrationen einrichten. Die Seitenleiste öffnet für Administratoren
 eine Konfiguration mit echten HA-Metadaten. Die separate statische Vorschau
 unter /ha-timeseries-storage-preview/index.html bleibt bei Beispieldaten.
@@ -71,3 +71,14 @@ weitere automatische Abrufe der betroffenen Ansicht unterbunden.
 Nach erfolgreicher Main-Prüfung übernimmt release.yml die geprüfte Version.
 Der Lauf prüft Veröffentlichung, Vorabstatus und Tag-Ziel. Bei Unterbrechung
 den Veröffentlichungslauf erneut starten. Bestehende Tags bleiben unverändert.
+
+## Filter und Profile ab 0.1.0b9
+
+Unter Filter die lokale Migrationsdatei als JSON importieren, Auswirkungen prüfen
+und speichern. Explizite Ausschlüsse haben Vorrang. Einheiten werden bei exakter
+Übereinstimmung mit einer vorhandenen HA-Einheit übernommen. Unbekannte
+Messwertnamen, Attributlisten, Begründungen und Prüfhinweise bleiben im Entwurf
+erhalten. Attribute sind keine Entitätsfilter. Muster gelten für die gesamte ID.
+Der eigene JSON-Export ersetzt beim Einlesen Profile, Kategorien, Filter,
+Standardintervall und Prioritäten im Entwurf. Er enthält persönliche Metadaten.
+Nur lokal aufbewahren. Noch keine Messwertaufzeichnung.

@@ -29,9 +29,10 @@ export function configure(host,ui){
       if(blocked)return;
       host.hass.callWS({type:source+"/ui_failure"}).catch(()=>console.warn("Lokales UI-Protokoll nicht erreichbar"));
     },
-    requestData(action,config,revision,reviewed){
+    requestData(action,config,revision,reviewed,filters){
       const payload={type:source+"/configuration",action};
       if(action!=="read")Object.assign(payload,{config,revision});
+      if(filters)payload.filters=filters;
       if(reviewed)payload.reviewed=reviewed;
       if(blocked)throw Error("Zugriff gesperrt. Berechtigungen prüfen und neu laden.");
       return host.hass.callWS(payload).catch(error=>{
