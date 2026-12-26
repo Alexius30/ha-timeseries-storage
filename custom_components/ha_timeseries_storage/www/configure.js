@@ -16,15 +16,21 @@ export function configure(host,ui){
     paused: "Pausiert",
     excluded: "Ausgeschlossen",
     included: "Freigegeben",
-    unselected: "Nicht ausgewählt",
+    unselected: "Zu prüfen",
     provisional: "Vorläufig",
     conflict: "Intervallkonflikt",
   };
   const source="ha_timeseries_storage";
-  let blocked=false;
-  openStorage(host,ui,{source,fields,states,title:"Timeseries Storage",
+  let blocked=false, inventory;
+  const classNames={power:"Leistung",energy:"Energie",battery:"Batterie",battery_charging:"Ladevorgang",
+    humidity:"Luftfeuchtigkeit",temperature:"Temperatur",pressure:"Druck",atmospheric_pressure:"Luftdruck",
+    signal_strength:"Signalstärke",current:"Stromstärke",voltage:"Spannung",frequency:"Frequenz",
+    motion:"Bewegung",door:"Tür",window:"Fenster",distance:"Entfernung",speed:"Geschwindigkeit",
+    duration:"Dauer",timestamp:"Zeitstempel",illuminance:"Beleuchtungsstärke",moisture:"Feuchtigkeit",
+    data_rate:"Datenrate",water:"Wasser",gas:"Gas",volume:"Volumen",opening:"Öffnung",smoke:"Rauch"};
+  openStorage(host,ui,{source,fields,states,classNames,title:"Timeseries Storage",
     pages:[[0,"Übersicht","view-dashboard"],[1,"Datenverwaltung","database"],
-      [4,"Speicherintervalle","timer"],[2,"Filter","filter"],[3,"Einstellungen","cog"]],
+      [2,"Filter","filter"],[4,"Speicherprofile","timer"],[3,"Einstellungen","cog"]],
     reportFailure(){
       if(blocked)return;
       host.hass.callWS({type:source+"/ui_failure"}).catch(()=>console.warn("Lokales UI-Protokoll nicht erreichbar"));
@@ -35,7 +41,14 @@ export function configure(host,ui){
       if(filters)payload.filters=filters;
       if(reviewed)payload.reviewed=reviewed;
       if(blocked)throw Error("Zugriff gesperrt. Berechtigungen prüfen und neu laden.");
-      return host.hass.callWS(payload).catch(error=>{
+      if(action!=="read" && inventory?.inventory_id)payload.inventory_id=inventory.inventory_id;
+      return host.hass.callWS(payload).then(result=>{
+        if(result.rows) {
+          const {rows,names,categories,inventory:values,inventory_id,known}=result;
+          inventory={rows,names,categories,inventory:values,inventory_id,known};
+        } else if("known" in result)inventory.known=result.known;
+        return {...inventory,...result};
+      }).catch(error=>{
         if(["unauthorized","invalid_auth"].includes(error?.code))blocked=true;
         throw error;
       });

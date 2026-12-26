@@ -45,7 +45,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: Alexius30/ha-ui-core-alexius30
-          ref: a13fc653f881a521969b66409c5ac8ea5c38d31d
+          ref: e346f66a4b4531a73039cbe05070b3a0b88f769d
           path: ha-ui-core-alexius30
           persist-credentials: false
       - name: Browser layout and interaction tests
