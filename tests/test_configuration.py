@@ -87,3 +87,17 @@ class TestPreferences(unittest.IsolatedAsyncioTestCase):
         saved=await self.prefs.request(lambda:(rows,{}),dict(action="save",revision=1,config=cfg))
         self.assertEqual(saved["results"]["sensor.pv"]["status"],"excluded")
         self.assertIn("sensor.pv",saved["known"]["entity"])
+
+    async def test_optional_log_sink(self):
+        from unittest.mock import Mock
+        core = {"logs_v1": Mock()}
+        self.prefs.provider = lambda: core
+        self.prefs.log("info","config.saved","sensitive local text")
+        core["logs_v1"].assert_called_once_with("ha_timeseries_storage","config.saved","info",resolved=False)
+        core["logs_v1"].side_effect = RuntimeError("offline")
+        result = await self.prefs.request(self.get_inventory,self.save)
+        self.assertEqual(result["revision"],1)
+        self.assertEqual(result["events"][0]["code"],"config.saved")
+        self.prefs.provider = lambda: True
+        self.prefs.log("info","config.saved","old core")
+        self.assertEqual(self.prefs.events[0]["message"],"old core")

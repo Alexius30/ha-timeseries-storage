@@ -53,7 +53,7 @@ async def configuration(hass, connection, msg):
         connection.send_error(msg["id"], "invalid_config", str(exc))
     except Exception:
         prefs.log("error", "config.failed", "Zugriff fehlgeschlagen.")
-        _LOGGER.exception("Timeseries configuration")
+
         connection.send_error(msg["id"], "failed", "Zugriff fehlgeschlagen. HA-Protokoll prüfen.")
     else:
         connection.send_result(msg["id"], result)
@@ -65,7 +65,8 @@ async def setup(hass):
         websocket_api.async_register_command(hass, configuration)
         state["registered"] = True
     version = str((await async_get_integration(hass, DOMAIN)).version)
-    prefs = Preferences(Store(hass, 1, DOMAIN + ".preferences"), version)
+    prefs = Preferences(Store(hass, 1, DOMAIN + ".preferences"), version,
+                        lambda: hass.data.get("ha_ui_core_alexius30"))
     saved = await prefs.store.async_load()
     if saved is not None:
         prefs.data = saved

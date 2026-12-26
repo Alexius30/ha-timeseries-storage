@@ -181,13 +181,21 @@ export function configure(host,ui){
         {key:"interval",label:"Standardintervall in Sekunden",type:"number",min:1,max:86400,value:cfg.interval},
         {key:"review_days",label:"Altdaten prüfen ab Tagen",type:"number",min:1,max:36500,value:cfg.review_days},
         {key:"provisional",label:"Neue Entitäten vorläufig einplanen",type:"checkbox",value:cfg.provisional},
-        {key:"log_level",label:"Protokoll ab",options:levels,value:cfg.log_level}
+        {key:"log_level",label:"Lokales Protokoll ab",options:levels,value:cfg.log_level}
       ],(key,value)=>{cfg[key]=value;changed(false)}));
       const log=section("Systemprotokoll");
-      log.append(text("Bis zu 100 Ereignisse seit Laden der Integration. Aktualisieren ruft den aktuellen Stand ab."));
-      if(!data.events.length)log.append(text("Keine Ereignisse vorhanden."));
-      for(const event of data.events)log.append(notice(event.level,
-        new Date(event.time).toLocaleString("de-AT")+" · "+event.code+" · "+event.message));
+      const fallback=()=>{
+        log.replaceChildren(log.firstChild,text("Lokaler Rückfall · bis zu 100 Ereignisse seit Laden der Integration."));
+        if(!data.events.length)log.append(text("Keine Ereignisse vorhanden."));
+        for(const event of data.events)log.append(notice(event.level,
+          new Date(event.time).toLocaleString("de-AT")+" · "+event.code+" · "+event.message));
+      };
+      log.append(text("Zentrales Protokoll wird geladen …"));
+      import("/ha-ui-core-alexius30/logs.js").then(({logView})=>{
+        if(!log.isConnected)return;
+        log.replaceChildren(log.firstChild,text("Timeseries Storage · globale Filter und Aufbewahrung im UI Core"),
+          logView(host.hass,"ha_timeseries_storage",fallback));
+      }).catch(fallback);
     }
   }
   flash("Warte auf Home Assistant …");
