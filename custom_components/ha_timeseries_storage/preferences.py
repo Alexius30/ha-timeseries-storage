@@ -60,7 +60,8 @@ class Preferences:
                     next_known = snapshot(values)
                 elif known is not None:
                     for rule in config["rules"]:
-                        baseline[rule["field"]].add(rule["value"])
+                        if rule["field"] != "combined":
+                            baseline.setdefault(rule["field"], set()).add(rule["value"])
                     next_known = snapshot(baseline)
                 old_plans = data["config"]["plans"]
                 for plan in config["plans"]:

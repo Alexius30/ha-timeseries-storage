@@ -10,7 +10,7 @@ async function start(host){
   } catch(error) {
     const message=document.createElement("p"),retry=document.createElement("button");
     message.role="alert";
-    message.textContent="HA UI Core · Alexius30 fehlt oder ist inkompatibel. Bitte ab 0.1.0b3 einrichten und neu laden.";
+    message.textContent="HA UI Core · Alexius30 fehlt oder ist inkompatibel. Bitte ab 0.1.0b5 einrichten und neu laden.";
     retry.textContent="Seite neu laden";
     retry.onclick=()=>location.reload();
     (host.shadowRoot??host).replaceChildren(message,retry);

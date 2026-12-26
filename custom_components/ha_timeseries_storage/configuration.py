@@ -1,9 +1,13 @@
 """Plan recording from metadata only. Never read or mutate measurement data."""
-from .rules import FIELDS, Selection
+from .rules import FIELDS
+import re, json, math
+from uuid import uuid5, NAMESPACE_URL
+
+ORDER = "entity combined device label area device_class state_class integration domain unit".split()
 
 
 def defaults():
-    return {"rules": [], "groups": [], "plans": [], "interval": 60,
+    return {"priority": ORDER.copy(), "categories": [], "rules": [], "groups": [], "plans": [], "interval": 60,
             "review_days": 365, "provisional": True, "log_level": "info"}
 
 
@@ -22,53 +26,91 @@ def name(value):
 
 def evaluate(config, rows, known):
     """Apply the same checks to previews and saved settings."""
+    config = migrate(config)
     require(isinstance(config, dict) and config.keys() == defaults().keys())
     seconds(config["interval"])
     require(type(config["review_days"]) is int and 1 <= config["review_days"] <= 36500)
     require(type(config["provisional"]) is bool and config["log_level"] in ("info", "warning", "error"))
     for field in ("groups", "rules", "plans"):
-        require(isinstance(config[field], list))
-    groups = {}
-    for group in config["groups"]:
-        require(isinstance(group, dict) and set(group) == {"name", "seconds"})
-        key = group["name"]
-        name(key)
-        require(key.casefold() not in groups, "Gruppenname bereits vergeben.")
-        seconds(group["seconds"])
-        groups[key.casefold()] = group["seconds"]
+        config = migrate(config)
+    require(isinstance(config[field], list))
+    priority = config["priority"]
+    require(isinstance(priority,list) and sorted(priority)==sorted(ORDER))
+    groups, categories = {}, {}
+    for items, index in [(config["categories"], categories), (config["groups"], groups)]:
+        names=set()
+        require(isinstance(items,list))
+        for item in items:
+            require(isinstance(item,dict))
+            for key in ("id","name","icon","color"):
+                name(item.get(key))
+            require(item["id"] not in index and item["id"]!="@default" and item["name"].casefold() not in names,
+                    "Name oder ID bereits vergeben.")
+            require(re.fullmatch(r"#[a-fA-F0-9]{6}",item["color"]) and re.fullmatch(r"[a-z0-9-]+",item["icon"]))
+            names.add(item["name"].casefold())
+            index[item["id"]]=item
+    for g in groups.values():
+        require(g.get("category") in categories and type(g.get("active")) is bool)
+        require(g.get("mode") in ("fixed","change","threshold","combined"))
+        seconds(g.get("seconds"))
+        minimum=g.get("minimum")
+        require(type(minimum) is int and 0<=minimum<=86400 and
+                (g["mode"]!="combined" or minimum<=g["seconds"]), "Mindestabstand prüfen.")
+        threshold=g.get("threshold")
+        require(type(threshold) in (float,int) and math.isfinite(threshold) and threshold>0,"Mindeständerung prüfen.")
 
-    selectors = {}
-    for rule in config["rules"]:
-        require(isinstance(rule, dict) and set(rule) == {"field", "value", "action", "group"})
-        field, value, action, group = (rule[k] for k in ("field", "value", "action", "group"))
-        name(field)
-        name(value)
-        require(field in FIELDS and action in ("include", "exclude"))
-        require(isinstance(group, str) and (not group or
-                (action == "include" and group.casefold() in groups)), "Ungültige Intervallgruppe.")
-        require((field, value) not in selectors, "Doppelte Filterregel.")
-        selectors[field, value] = rule
-    selection = Selection(*(frozenset(k for k, r in selectors.items() if r["action"] == a)
-                            for a in ("include", "exclude")))
-    inventory = {key: set() for key in FIELDS}
-    results = {}
+    index, seen = {}, set()
+    for i,rule in enumerate(config["rules"]):
+        require(isinstance(rule,dict) and set(rule)=={"field","value","action","group"})
+        field,value,action,target=(rule[k] for k in ("field","value","action","group"))
+        require(field in ORDER and action in ("include","exclude"))
+        require(isinstance(target,str) and (not target or (action=="include" and (target=="@default" or target in groups))),"Ungültige Gruppe.")
+        if field=="combined":
+            require(isinstance(value,str) and len(value)<=8192)
+            pairs=json.loads(value)
+            require(isinstance(pairs,list) and 2<=len(pairs)<=32)
+        else:
+            pairs=[[field,value]]
+        keys=set()
+        for pair in pairs:
+            require(isinstance(pair,list) and len(pair)==2)
+            k,v=pair
+            name(k)
+            name(v)
+            require(k in FIELDS and (k=="label" or all(key!=k for key,_ in keys)))
+            keys.add((k,v))
+        signature=frozenset(keys)
+        require(len(keys)==len(pairs) and signature not in seen,"Doppelter Filter.")
+        seen.add(signature)
+        index.setdefault(min(keys),[]).append((signature,i))
+
+    inventory={key:set() for key in FIELDS}
+    results={}
     for row in rows:
-        entity = row["entity"]
-        keys = [(k, row[k]) for k in ("entity", "device", "integration", "unit") if row[k]]
-        keys.extend(("label", label) for label in row["labels"])
-        for field, value in keys:
-            inventory[field].add(value)
-        new = known is not None and entity not in known["entity"]
-        status = selection.decide(entity, device=row["device"], integration=row["integration"],
-                                  unit=row["unit"], labels=row["labels"], new=new and config["provisional"])
-        matched = {selectors[k]["group"] for k in keys if k in selectors and selectors[k]["group"]}
-        interval = None
-        if status in ("included", "provisional"):
-            if len(matched) > 1:
-                status = "conflict"
-            else:
-                interval = groups[next(iter(matched)).casefold()] if matched else config["interval"]
-        results[entity] = {"status": status, "seconds": interval}
+        entity=row["entity"]
+        keys={(k,row[k]) for k in FIELDS-{"label"} if row.get(k)}
+        keys.update(("label",v) for v in row["labels"])
+        for k,v in keys:
+            inventory[k].add(v)
+        hits=sorted((i for k in keys for required,i in index.get(k,()) if required<=keys),
+                    key=lambda i:priority.index(config["rules"][i]["field"]))
+        rules=config["rules"]
+        exclusions=[i for i in hits if rules[i]["action"]=="exclude"]
+        new=known is not None and entity not in known["entity"]
+        status="included" if hits else "provisional" if new and config["provisional"] else "unselected"
+        candidates=[i for i in hits if rules[i]["group"]]
+        winner=candidates[0] if candidates else None
+        target=rules[winner]["group"] if candidates else ""
+        if exclusions:
+            status,winner,target="excluded",exclusions[0],""
+        elif candidates and any(rules[i]["field"]==rules[winner]["field"] and rules[i]["group"]!=target for i in candidates):
+            status,winner,target="conflict",None,""
+        profile=groups.get(target)
+        if profile and not profile["active"]:
+            status="paused"
+        interval=config["interval"] if not profile else profile["seconds"] if profile["mode"] in ("combined","fixed") else None
+        results[entity]=dict(status=status,seconds=interval if status in ("included","provisional") else None,
+                             group=target,winner=winner,hits=hits)
 
     sources, targets = set(), set()
     for plan in config["plans"]:
@@ -85,3 +127,28 @@ def evaluate(config, rows, known):
 
 def snapshot(inventory):
     return {field: sorted(values) for field, values in inventory.items()}
+
+
+def migrate(config):
+    """Upgrade old name references without mutating the persisted object."""
+    require(isinstance(config,dict))
+    if "priority" in config and all(isinstance(g,dict) and "id" in g for g in config.get("groups",[]) or []):
+        return config
+    from copy import deepcopy
+    cfg=deepcopy(config)
+    cfg.setdefault("priority", ORDER.copy())
+    cfg.setdefault("categories",[])
+    ids={}
+    for g in cfg["groups"]:
+        require(isinstance(g,dict) and set(g)=={"name","seconds"})
+        name(g["name"])
+        key=g["name"].casefold()
+        ids[key]=uuid5(NAMESPACE_URL,"timeseries/"+key).hex
+        g.update(id=ids[key],category="legacy",icon="timer",color="#3988ce",
+                 active=True,mode="fixed",minimum=0,threshold=1)
+    if ids:
+        cfg["categories"].append(dict(id="legacy",name="Bestand",icon="layers",color="#8b929b"))
+        for r in cfg["rules"]:
+            if r["group"]:
+                r["group"]=ids.get(r["group"].casefold(),r["group"])
+    return cfg

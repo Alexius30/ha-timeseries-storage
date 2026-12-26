@@ -47,7 +47,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: Alexius30/ha-ui-core-alexius30
-          ref: 5b4d2b5ac61a9bb01869dc119a3fdf484c161816
+          ref: a85d72316ad5d7e39bd7627147a04ada7e940879
           path: ha-ui-core-alexius30
           persist-credentials: false
       - name: Browser layout and interaction tests
@@ -102,3 +102,4 @@ jobs:
           args=("$VERSION" --verify-tag --title "$name $VERSION" --generate-notes)
           if [[ "$VERSION" =~ (a|b|rc)[0-9]+$ ]]; then args+=(--prerelease); fi
           gh release create "${args[@]}"
+

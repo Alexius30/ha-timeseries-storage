@@ -1,7 +1,7 @@
 """Evaluate metadata when the registry or configuration changes."""
 from dataclasses import dataclass
 
-FIELDS = frozenset({"entity", "device", "integration", "unit", "label"})
+FIELDS = frozenset({"entity", "device", "integration", "unit", "label", "domain", "area", "device_class", "state_class"})
 
 
 @dataclass(frozen=True)

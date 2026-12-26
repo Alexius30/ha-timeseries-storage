@@ -2,9 +2,9 @@
 
 Eigenständige Home-Assistant-Integration für TimescaleDB.  Noch keine produktive Aufzeichnung, keine Änderung am Recorder oder an InfluxDB.
 
-## Konfiguration ab 0.1.0b4
+## Konfiguration ab 0.1.0b6
 
-HA UI Core · Alexius30 ab 0.1.0b3 und Timeseries Storage installieren, neu starten
+HA UI Core · Alexius30 ab 0.1.0b5 und Timeseries Storage installieren, neu starten
 und beide Integrationen einrichten. Die Seitenleiste öffnet für Administratoren
 eine Konfiguration mit echten HA-Metadaten. Die separate statische Vorschau
 unter /ha-timeseries-storage-preview/index.html bleibt bei Beispieldaten.
@@ -14,13 +14,18 @@ unter /ha-timeseries-storage-preview/index.html bleibt bei Beispieldaten.
   Zustand neu. Erfasst sind Entitäten mit HA-Zustand, zugehörige Geräte,
   Plattformen, Geräte- und Entitätslabels sowie Einheiten. Keine Live-Abfrage
   im Hintergrund. Neue Einträge einzeln freigeben oder ausschließen.
-- Datenverwaltung: Intervallgruppen anlegen, ändern und in Filtern zuweisen.
+- Speicherintervalle: Kategorien mit Symbol und Farbe erstellen, dann Gruppen
+  zuordnen. Bisherige Gruppen erhalten beim Laden stabile IDs. Erst Speichern
+  übernimmt die Umstellung dauerhaft.
+- Datenverwaltung:
   Fehlende IDs sind Prüfkandidaten, kein Nachweis veralteter Messdaten.
   Quell- und Ziel-IDs können nur vorgemerkt werden. Keine Datenbankverbindung,
   Altersabfrage, Zusammenführung, Aufzeichnung oder Löschung.
-- Filter: Ausschlüsse übersteuern alle Freigaben. Bei mehreren unterschiedlichen
-  Gruppen ist die Speicherung gesperrt. Regeln ohne eigene Gruppe verwenden
-  das Standardintervall, wenn keine spezifische Gruppe zutrifft.
+- Filter: Ausschlüsse übersteuern alle Freigaben. Eine Gruppenzuweisung
+  gibt den Eintrag frei. Sammelaktionen lassen vorhandene Ausschlüsse bestehen.
+  Die Reihenfolge unter Einstellungen entscheidet über die wirksame Gruppe.
+  Gleichrangige unterschiedliche Gruppen müssen vor dem Speichern geklärt werden.
+  Für Prozentwerte die Geräteklasse oder einen kombinierten Filter nutzen.
 - Einstellungen: Standardintervall, Prüfalter und vorläufige Einplanung neuer
   Entitäten festlegen. Protokollierung über HA und maximal 100 Ereignisse
   im Arbeitsspeicher. Keine Protokollierung von Sensorwerten.
@@ -55,3 +60,4 @@ Die zentrale Mindeststufe wird im UI Core festgelegt. Die lokale Stufe gilt
 für das HA-Protokoll und den bisherigen Puffer. Ist nur die ältere UI-API v1
 installiert oder das Logcenter nicht erreichbar, bleibt die lokale Ansicht aktiv.
 Die zentrale Protokollierung ist keine Voraussetzung für das Speichern.
+
