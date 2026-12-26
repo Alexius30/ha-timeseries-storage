@@ -80,6 +80,9 @@ with sync_playwright() as pw:
     state=dict(config=defaults(),revision=0,known=None,version="0.1.0b4",events=[],
                names={"device":{"goe":"Wallbox"},"label":{"energy":"Energie"}})
     def call(msg):
+        if msg["type"]=="ha_ui_core_alexius30/logs":
+            assert msg["source"]=="ha_timeseries_storage"
+            return dict(entries=[],stats={},days=[[86400,0]],total=0,page=0)
         config=msg.get("config",state["config"])
         inventory,results=evaluate(config,rows,state["known"])
         if msg["action"]=="save":
@@ -122,6 +125,7 @@ with sync_playwright() as pw:
     visible("Freigegeben · 10 s")
     fits()
     click("Einstellungen")
+    visible("Keine passenden Ereignisse.")
     page.get_by_label("Standardintervall in Sekunden").fill("30")
     click("Speichern")
     visible("Version 0.1.0b4 · Stand 2")
