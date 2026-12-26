@@ -31,11 +31,8 @@ def evaluate(config, rows, known):
     seconds(config["interval"])
     require(type(config["review_days"]) is int and 1 <= config["review_days"] <= 36500)
     require(type(config["provisional"]) is bool and config["log_level"] in ("info", "warning", "error"))
-    for field in ("groups", "rules", "plans"):
-        config = migrate(config)
-    require(isinstance(config[field], list))
     priority = config["priority"]
-    require(isinstance(priority,list) and sorted(priority)==sorted(ORDER))
+    require(isinstance(priority,list) and all(isinstance(k, str) for k in priority) and sorted(priority)==sorted(ORDER))
     groups, categories = {}, {}
     for items, index in [(config["categories"], categories), (config["groups"], groups)]:
         names=set()
@@ -50,7 +47,7 @@ def evaluate(config, rows, known):
             names.add(item["name"].casefold())
             index[item["id"]]=item
     for g in groups.values():
-        require(g.get("category") in categories and type(g.get("active")) is bool)
+        require(isinstance(g.get("category"), str) and g["category"] in categories and type(g.get("active")) is bool)
         require(g.get("mode") in ("fixed","change","threshold","combined"))
         seconds(g.get("seconds"))
         minimum=g.get("minimum")
@@ -93,7 +90,7 @@ def evaluate(config, rows, known):
         for k,v in keys:
             inventory[k].add(v)
         hits=sorted((i for k in keys for required,i in index.get(k,()) if required<=keys),
-                    key=lambda i:priority.index(config["rules"][i]["field"]))
+                    key=lambda i:(priority.index(config["rules"][i]["field"]), i))
         rules=config["rules"]
         exclusions=[i for i in hits if rules[i]["action"]=="exclude"]
         new=known is not None and entity not in known["entity"]
@@ -132,7 +129,10 @@ def snapshot(inventory):
 def migrate(config):
     """Upgrade old name references without mutating the persisted object."""
     require(isinstance(config,dict))
-    if "priority" in config and all(isinstance(g,dict) and "id" in g for g in config.get("groups",[]) or []):
+    for field in ("groups", "rules", "plans"):
+        require(isinstance(config.get(field), list))
+    require(isinstance(config.get("categories", []), list))
+    if "priority" in config and all(isinstance(g,dict) and "id" in g for g in config["groups"]):
         return config
     from copy import deepcopy
     cfg=deepcopy(config)
@@ -149,6 +149,7 @@ def migrate(config):
     if ids:
         cfg["categories"].append(dict(id="legacy",name="Bestand",icon="layers",color="#8b929b"))
         for r in cfg["rules"]:
+            require(isinstance(r, dict) and isinstance(r.get("group"), str))
             if r["group"]:
                 r["group"]=ids.get(r["group"].casefold(),r["group"])
     return cfg

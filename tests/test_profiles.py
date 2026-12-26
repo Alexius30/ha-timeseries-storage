@@ -49,3 +49,9 @@ class Profiles(unittest.TestCase):
         results=evaluate(self.cfg,[dict(self.row,entity=f"sensor.a{i}") for i in range(10000)],None)[1]
         self.assertEqual(len(results),10000)
         self.assertEqual(results["sensor.a9999"]["seconds"],600)
+
+    def test_invalid_input(self):
+        for field in ("groups", "rules", "categories", "plans", "priority"):
+            for value in (None, {}, [None]):
+                with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                    evaluate({**defaults(), field: value}, [], None)
