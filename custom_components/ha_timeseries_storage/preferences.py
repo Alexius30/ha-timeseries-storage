@@ -3,6 +3,7 @@ import asyncio
 from collections import deque
 from datetime import datetime, timezone
 import logging
+from uuid import uuid4
 
 from .configuration import import_filters, defaults, evaluate, migrate, snapshot, require
 
@@ -68,7 +69,10 @@ class Preferences:
                 require("config" in msg)
             config = data["config"] if action == "read" else migrate(msg["config"])
             if self.cache is None or action in ("read", "save"):
-                self.cache = get_inventory()
+                fresh = get_inventory()
+                if self.cache != fresh:
+                    self.inventory_id = uuid4().hex
+                self.cache = fresh
             rows, names = self.cache
             summary = ""
             if action == "import":
@@ -76,6 +80,8 @@ class Preferences:
             known = data["known"]
             baseline = {k: set(v) for k, v in known.items()} if known is not None else None
             values, results = await asyncio.to_thread(evaluate, config, rows, baseline) if len(rows)>500 else evaluate(config, rows, baseline)
+            # Reviewing the initial snapshot changes no status. Later saves
+            # only mark direct entity rules as known, which already have hits.
             if baseline is not None:
                 new = values["entity"] - baseline.get("entity", set())
                 if new - self.new_entities:
@@ -115,9 +121,15 @@ class Preferences:
                     self.log("info", "groups.changed", "Speichergruppen geändert")
                 self.forward("config.failed", "error", resolved=True)
                 self.log("info", "config.saved", f"Konfiguration {data['revision']} gespeichert.")
-                if next_known is not known:
-                    _, results = evaluate(config, rows, {k: set(v) for k, v in next_known.items()})
+
             if action in ("preview", "save"):
                 self.forward("config.invalid", "warning", resolved=True)
-            return {"categories": CATEGORIES, "summary": summary, **data, "config": config, "rows": rows, "names": names, "inventory": snapshot(values),
-                    "results": results, "events": list(self.events), "version": self.version}
+            response = {**data, "summary": summary, "config": config, "results": results,
+                        "events": list(self.events), "version": self.version,
+                        "inventory_id": self.inventory_id}
+            if action != "read" and msg.get("inventory_id") == self.inventory_id:
+                if action == "preview":
+                    response.pop("known")
+            else:
+                response.update(categories=CATEGORIES, rows=rows, names=names, inventory=snapshot(values))
+            return response

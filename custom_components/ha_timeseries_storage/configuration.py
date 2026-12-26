@@ -84,15 +84,17 @@ def evaluate(config, rows, known):
 
     inventory={key:set() for key in FIELDS}
     results={}
+    ranks={key:i for i,key in enumerate(priority)}
+    rules=config["rules"]
     for row in rows:
         entity=row["entity"]
         keys={(k,row[k]) for k in FIELDS-{"label"} if row.get(k)}
         keys.update(("label",v) for v in row["labels"])
         for k,v in keys:
             inventory[k].add(v)
-        hits=sorted((i for k in keys for required,i in index.get(k,()) if required<=keys),
-                    key=lambda i:(priority.index(config["rules"][i]["field"]), i))
-        rules=config["rules"]
+        hits=[i for k in keys for required,i in index.get(k,()) if required<=keys] if index else []
+        if len(hits)>1:
+            hits.sort(key=lambda i:(ranks[rules[i]["field"]],i))
         exclusions=[i for i in hits if rules[i]["action"]=="exclude"]
         new=known is not None and entity not in known["entity"]
         status="included" if hits else "provisional" if new and config["provisional"] else "unselected"
@@ -103,7 +105,7 @@ def evaluate(config, rows, known):
             status,winner,target="excluded",exclusions[0],""
         elif candidates and any(rules[i]["field"]==rules[winner]["field"] and rules[i]["group"]!=target for i in candidates):
             status,winner,target="conflict",None,""
-        pattern = next((key for key, regex in patterns if regex.fullmatch(entity)), None)
+        pattern = next((key for key, regex in patterns if regex.fullmatch(entity)), None) if patterns else None
         if pattern:
             status,winner,target="excluded",None,""
         profile=groups.get(target)

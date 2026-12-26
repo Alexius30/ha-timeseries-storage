@@ -102,3 +102,15 @@ class TestPreferences(unittest.IsolatedAsyncioTestCase):
         self.prefs.provider = lambda: True
         self.prefs.log("info","config.saved","old core")
         self.assertEqual(self.prefs.events[0]["message"],"old core")
+
+    async def test_compact_preview_and_fresh_save(self):
+        rows = [dict(entity="sensor.a", labels=[], unit="W")]
+        read = await self.prefs.request(lambda: (rows, {}), {"action":"read"})
+        msg = dict(self.save, inventory_id=read["inventory_id"])
+        preview = await self.prefs.request(self.get_inventory, dict(msg,action="preview"))
+        self.assertNotIn("rows", preview)
+        self.assertIn("sensor.a",preview["results"])
+        saved = await self.prefs.request(self.get_inventory,msg)
+        self.assertEqual(saved["rows"], [])
+        self.assertNotEqual(saved["inventory_id"],read["inventory_id"])
+        self.assertEqual(saved["results"], {})

@@ -37,7 +37,7 @@ def inventory(hass):
 @websocket_api.websocket_command({
     vol.Required("type"): DOMAIN + "/configuration",
     vol.Required("action"): vol.In(["read", "preview", "save", "import"]), vol.Optional("filters"): dict,
-    vol.Optional("revision"): int, vol.Optional("config"): dict, vol.Optional("reviewed"): dict,
+    vol.Optional("inventory_id"): str, vol.Optional("revision"): int, vol.Optional("config"): dict, vol.Optional("reviewed"): dict,
 })
 @websocket_api.async_response
 async def configuration(hass, connection, msg):

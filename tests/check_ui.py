@@ -106,21 +106,18 @@ with sync_playwright() as pw:
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.locator("main.page > #main-navigation [aria-current=page]").wait_for()
     page.locator("main.page > #view .metric.card").first.wait_for()
-    visible("Kombinierte Filter · 0")
+    assert not page.get_by_text("Kombinierte Filter · 0").count()
     assert not page.get_by_role("alert").count()
     click("Erstbestand bestätigen")
     visible("Version 0.1.0b9 · Stand 1")
     fits()
     rows.append(dict(rows[0],entity="sensor.pv",name="PV"))
     click("Aktualisieren")
+    page.get_by_text("Bestand nach Merkmalen").click()
     visible("1 neu · Entitäten")
-    click("Neue prüfen")
+    page.get_by_role("button",name="Neue Entitäten").click()
     assert page.locator(".item").count()==1
-    click("Speicherintervalle")
-    click("Neue Kategorie")
-    page.get_by_label("Kategoriename").fill("Umwelt")
-    click("Kategorie hinzufügen")
-    visible("Entwurf geprüft · noch nicht gespeichert.")
+    click("Speicherprofile")
     click("Neues Profil")
     page.get_by_label("Profilname").fill("Schnell")
     page.get_by_label("Sekunden",exact=True).fill("10")
@@ -132,7 +129,7 @@ with sync_playwright() as pw:
         page.get_by_label("Filtertyp").select_option(field)
     page.get_by_label("Profil sensor.grid").select_option(label="Schnell · 10 s")
     click("Vorschau prüfen")
-    page.get_by_text("Freigegeben · 10 s",exact=False).first.wait_for()
+    page.get_by_text("8 640 / Tag",exact=False).first.wait_for()
     fits()
     click("Einstellungen")
     visible("Keine passenden Ereignisse.")
@@ -144,6 +141,7 @@ with sync_playwright() as pw:
     click("Filter")
     click("Ausschließen sensor.pv")
     visible("Entwurf geprüft · noch nicht gespeichert.")
+    page.locator("summary",has_text="Sammelvergabe").click()
     click("Alle Treffer")
     page.get_by_label("Sammelprofil").select_option(label="Schnell · 10 s")
     click("Auf Auswahl anwenden")
@@ -155,7 +153,32 @@ with sync_playwright() as pw:
     page.once("dialog", lambda dialog: dialog.accept())
     state["config"]["rules"].append(dict(field="combined",value='[["unit","W"],["device","goe"]]',action="include",group=""))
     click("Aktualisieren")
+    page.get_by_text("Bestand nach Merkmalen").click()
     visible("Kombinierte Filter · 1")
     assert not page.get_by_role("alert").count()
+    assert not errors,errors
+    state["config"]["provisional"]=False
+    rows.extend(dict(rows[0],entity=f"sensor.extra_{i:03}",device="test",unit="%",device_class="battery") for i in range(50))
+    state["names"]["device"]["test"]="Testgerät"
+    click("Aktualisieren")
+    page.get_by_role("button",name="Zu prüfen").click()
+    assert page.get_by_label("Filterstatus").input_value()=="unselected"
+    assert page.locator(".filter-row").first.locator("p").inner_text()=="Testgerät · Batterie · %"
+    assert not page.get_by_label("Filtertyp").locator("option[value=area]").count()
+    page.get_by_label("Filterstatus").select_option("")
+    for width,key,action in [(1080,"012","Ausschließen"),(360,"014","Freigeben")]:
+        page.set_viewport_size({"width":width,"height":620})
+        button=page.get_by_role("button",name=action+" sensor.extra_"+key)
+        button.evaluate("b=>b.scrollIntoView({block:'center'})")
+        before=button.bounding_box()["y"]
+        button.click()
+        page.locator(".draft-strip summary").wait_for()
+        assert abs(before-button.bounding_box()["y"])<2
+        fits()
+        if key=="012":
+            assert "1 neuer Ausschluss" in page.locator(".draft-strip").inner_text()
+            page.locator(".draft-strip summary").click()
+            assert "0 → 0 / Tag" in page.locator(".draft-strip").inner_text()
+            page.locator(".draft-strip summary").click()
     assert not errors,errors
     browser.close()
