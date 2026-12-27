@@ -1,8 +1,8 @@
 """Integration lifecycle with real HA Core events and synthetic states only."""
+from importlib.util import find_spec
 from unittest.mock import patch
 
 import pytest
-from importlib.util import find_spec
 
 if find_spec("pytest_homeassistant"):
     from pytest_homeassistant.common import MockConfigEntry
@@ -13,13 +13,15 @@ else:
     def legacy_custom_integrations(enable_custom_integrations):
         """Older HA test helpers require explicit custom component loading."""
 
-    @pytest.fixture(autouse=True)
-    def mock_bluetooth_adapters():
-        """Legacy helpers patch a removed Bluetooth API unrelated to storage."""
 
 from custom_components.ha_timeseries_storage import DOMAIN
 from custom_components.ha_timeseries_storage.api import inventory
 from custom_components.ha_timeseries_storage.configuration import defaults
+
+
+@pytest.fixture(autouse=True)
+def mock_bluetooth_adapters():
+    """Both helper versions patch a removed Bluetooth API unrelated to storage."""
 
 
 @pytest.mark.asyncio
