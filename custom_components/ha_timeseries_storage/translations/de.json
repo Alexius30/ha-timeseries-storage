@@ -7,20 +7,23 @@
       },
       "reconfigure": {
         "title": "PostgreSQL · ha_history",
-        "description": "Nur Lesen mit timeseries_storage. Passwort für jeden Test neu eingeben. Haken entfernen und absenden, um die Zugangsdaten zu löschen. TLS prefer erlaubt unverschlüsselte Verbindungen. Für die eigene CA verify-full wählen und den Pfad unter /config/ssl/ angeben. verify-ca prüft nur die Kette.",
+        "description": "Nur Lesen mit timeseries_storage. Passwort für jeden Test neu eingeben. Haken entfernen und absenden, um die Zugangsdaten zu löschen. TLS prefer erlaubt unverschlüsselte Verbindungen. Für die eigene CA verify-full wählen und den Pfad unter /config/ssl/ angeben. verify-ca prüft nur die Kette. Optional für timeseries_trial beide Testpasswörter erneut eingeben. Leere Felder deaktivieren den Testzugriff. Kein automatischer Start.",
         "data": {
           "enabled": "Lesezugriff aktivieren und testen",
           "host": "Host",
           "port": "Port",
           "ssl": "TLS",
           "password": "Passwort",
-          "ca_file": "CA-Zertifikat (.crt oder .pem)"
+          "ca_file": "CA-Zertifikat (.crt oder .pem)",
+          "trial_writer": "trial_writer · Passwort (optional)",
+          "trial_cleaner": "trial_cleaner · Passwort (optional)"
         }
       }
     },
     "abort": {
       "already_configured": "Bereits eingerichtet.",
-      "reconfigure_successful": "Einstellungen übernommen."
+      "reconfigure_successful": "Einstellungen übernommen.",
+      "trial_pending": "Offenen Test zuerst prüfen und abschließen."
     },
     "error": {
       "disabled": "Passwort fehlt",
@@ -37,7 +40,14 @@
       "tls_mode": "Mit CA-Datei verify-full oder verify-ca wählen.",
       "tls_hostname": "Hostname stimmt nicht mit dem Zertifikat überein.",
       "tls_expired": "Zertifikat abgelaufen.",
-      "tls_certificate": "Zertifikatsprüfung fehlgeschlagen. CA und Zertifikatskette prüfen."
+      "tls_certificate": "Zertifikatsprüfung fehlgeschlagen. CA und Zertifikatskette prüfen.",
+      "trial": "Beide Testzugänge, TLS und Rechte in timeseries_trial prüfen."
+    }
+  },
+  "services": {
+    "stop_trial": {
+      "name": "Not-Aus für Schreibtest",
+      "description": "Stoppt den Test sofort. Testdaten bleiben erhalten."
     }
   }
 }

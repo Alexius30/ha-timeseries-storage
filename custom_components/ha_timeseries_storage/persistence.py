@@ -71,7 +71,9 @@ def prepare_batch(first, records):
 class Trial:
     """One bounded run. Only callers with a separate trial connector can use it."""
 
-    def __init__(self, connect, seconds):
+    def __init__(self, connect, seconds, *, reuse=False):
+        self._idle = None
+        self._reuse = reuse
         if type(seconds) is not int or not 1 <= seconds <= 600:
             raise ValueError("duration")
         self.run_id = uuid4()
@@ -85,6 +87,9 @@ class Trial:
     def stop(self):
         """Latch shut even if the automatic timer has failed."""
         self.stopped = True
+        if self._idle is not None:
+            self._idle.terminate()
+            self._idle = None
         if self._active is not None:
             self._active.cancel()
 
@@ -119,7 +124,9 @@ class Trial:
         for attempt in range(2):
             try:
                 async with asyncio.timeout(min(5, self._remaining())):
-                    conn = await self._connect()
+                    conn, self._idle = self._idle, None
+                    if conn is None or conn.is_closed():
+                        conn = await self._connect()
                     try:
                         async with conn.transaction():
                             if tuple(await conn.fetchrow(IDENTITY)) != (*TARGET, TARGET[1]):
@@ -129,8 +136,11 @@ class Trial:
                             if await conn.fetchval(VERIFY, *args) != len(batch.rows):
                                 raise RuntimeError("batch_conflict")
                             self._remaining()
+                        if self._reuse and not self.stopped:
+                            self._idle, conn = conn, None
                     finally:
-                        conn.terminate()
+                        if conn is not None:
+                            conn.terminate()
                 return
             except (ConnectionError, TimeoutError, asyncpg.PostgresConnectionError):
                 if attempt:

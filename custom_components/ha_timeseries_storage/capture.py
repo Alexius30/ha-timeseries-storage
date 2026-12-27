@@ -102,6 +102,7 @@ class CaptureEngine:
         self._due_handle = None
         self.last_live = None
         self.live_events = 0
+        self.on_sample = None
         self.last_sample = None
         self.reasons = {}
         self.by_profile = {}
@@ -422,6 +423,8 @@ class CaptureEngine:
                              "value": record["value"], "attributes_hash": attrs_hash}
         self.last_sample = stamp
         self.stats["simulated"] += 1
+        if self.on_sample is not None:
+            self.on_sample(record)
         return record
 
     def snapshot(self):

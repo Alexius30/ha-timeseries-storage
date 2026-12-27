@@ -7,20 +7,23 @@
       },
       "reconfigure": {
         "title": "PostgreSQL · ha_history",
-        "description": "Read only as timeseries_storage. Enter password for each test. Uncheck and submit to forget credentials. TLS prefer permits unencrypted connections. For a private CA choose verify-full and enter its path under /config/ssl/. verify-ca checks only the chain.",
+        "description": "Read only as timeseries_storage. Enter password for each test. Uncheck and submit to forget credentials. TLS prefer permits unencrypted connections. For a private CA choose verify-full and enter its path under /config/ssl/. verify-ca checks only the chain. Optionally re-enter both trial passwords for timeseries_trial. Empty fields disable trial access. No automatic start.",
         "data": {
           "enabled": "Enable and test read access",
           "host": "Host",
           "port": "Port",
           "ssl": "TLS",
           "password": "Password",
-          "ca_file": "CA certificate (.crt or .pem)"
+          "ca_file": "CA certificate (.crt or .pem)",
+          "trial_writer": "trial_writer · password (optional)",
+          "trial_cleaner": "trial_cleaner · password (optional)"
         }
       }
     },
     "abort": {
       "already_configured": "Already configured.",
-      "reconfigure_successful": "Settings updated."
+      "reconfigure_successful": "Settings updated.",
+      "trial_pending": "Review and close the pending trial first."
     },
     "error": {
       "disabled": "Password required",
@@ -37,7 +40,14 @@
       "tls_mode": "Choose verify-full or verify-ca with a CA file.",
       "tls_hostname": "Certificate hostname mismatch.",
       "tls_expired": "Certificate expired.",
-      "tls_certificate": "Certificate verification failed. Check CA and chain."
+      "tls_certificate": "Certificate verification failed. Check CA and chain.",
+      "trial": "Check both trial logins, TLS and permissions in timeseries_trial."
+    }
+  },
+  "services": {
+    "stop_trial": {
+      "name": "Stop write test",
+      "description": "Stop the trial without deleting test data."
     }
   }
 }

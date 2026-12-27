@@ -31,6 +31,16 @@ export function configure(host,ui){
   openStorage(host,ui,{source,fields,states,classNames,title:"Timeseries Storage",
     pages:[[0,"Übersicht","view-dashboard"],[2,"Filter","filter"],[4,"Speicherprofile","timer"],
       [1,"Datenverwaltung","database"],[3,"Einstellungen","cog"]],
+    async trial(action, run="", token=""){
+      if(blocked)throw Error("Zugriff gesperrt.");
+      try {
+        return await host.hass.callWS({type:source+"/trial",action,run,token,
+          confirm:action==="start"||action==="delete"});
+      } catch(error) {
+        if(["unauthorized","invalid_auth"].includes(error?.code))blocked=true;
+        throw error;
+      }
+    },
     async readCapture(){
       if(blocked)throw Error("Zugriff gesperrt.");
       try {
