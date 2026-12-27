@@ -101,7 +101,7 @@ class CaptureEngine:
         self.config = deepcopy(config)
         self.rows = {row["entity"]: row for row in rows}
         self.results = results if results is not None else evaluate(config, rows, known)[1]
-        self.profiles = {item["id"]: item for item in config["groups"]}
+        self.profiles = {item["id"]: item for item in self.config["groups"]}
         changed = set()
         for entity in set(previous_results) | set(self.results):
             old = self._policy(previous_results.get(entity), previous_profiles,
