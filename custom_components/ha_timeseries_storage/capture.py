@@ -86,16 +86,33 @@ class CaptureEngine:
         self.stats = {"events": 0, "eligible": 0, "simulated": 0,
                       "filtered": 0, "deferred": 0, "invalid": 0}
 
+    @staticmethod
+    def _policy(result, profiles, config):
+        if not result or result.get("status") not in ("included", "provisional"):
+            return None
+        profile = profiles.get(result.get("group"))
+        if profile:
+            return (result["status"], profile["id"], profile["mode"], profile["seconds"],
+                    profile.get("minimum", 0), profile.get("threshold", 0))
+        return (result["status"], "@default", "fixed", config["interval"], 0, 0)
+
     def configure(self, config, rows, known=None, results=None):
+        previous_results, previous_profiles, previous_config = self.results, self.profiles, self.config
         self.config = deepcopy(config)
         self.rows = {row["entity"]: row for row in rows}
         self.results = results if results is not None else evaluate(config, rows, known)[1]
         self.profiles = {item["id"]: item for item in config["groups"]}
-        # Reconfiguration must not carry sampling history across changed rules.
-        self.last.clear()
+        changed = set()
+        for entity in set(previous_results) | set(self.results):
+            old = self._policy(previous_results.get(entity), previous_profiles,
+                               previous_config or self.config)
+            new = self._policy(self.results.get(entity), self.profiles, self.config)
+            if old != new:
+                changed.add(entity)
+                self.last.pop(entity, None)
         if self.hass is not None:
             self._sync_listener()
-            self._seed()
+            self._seed(changed)
             self._schedule()
 
     def start(self, hass):
@@ -125,12 +142,14 @@ class CaptureEngine:
             self._unsubscribe = None
         self.hass = None
 
-    def _seed(self):
+    def _seed(self, only=None):
         if self.hass is None:
             return
         from types import SimpleNamespace
         now = datetime.now(timezone.utc)
         for entity, result in self.results.items():
+            if only is not None and entity not in only:
+                continue
             if result.get("status") not in ("included", "provisional"):
                 continue
             state = self.hass.states.get(entity)
