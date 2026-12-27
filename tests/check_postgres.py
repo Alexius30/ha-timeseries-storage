@@ -1,6 +1,10 @@
 """Run only against the disposable GitHub Actions service."""
 import asyncio
 import os
+from pathlib import Path
+from unittest.mock import patch
+from types import SimpleNamespace
+from custom_components.ha_timeseries_storage import trial as live
 from datetime import datetime, timezone
 from custom_components.ha_timeseries_storage.persistence import Trial, prepare_batch
 import asyncpg
@@ -11,20 +15,13 @@ async def check_trial(admin):
     # Disposable service only. Neither role nor schema exists in the HA integration.
     await admin.execute("CREATE DATABASE timeseries_trial")
     await admin.execute("CREATE ROLE trial_writer LOGIN PASSWORD 'ci-trial'")
+    await admin.execute("CREATE ROLE trial_cleaner LOGIN PASSWORD 'ci-clean'")
     async def connect(user="trial_writer", password="ci-trial"):
         return await asyncpg.connect(host="127.0.0.1", database="timeseries_trial",
                                      user=user, password=password, ssl=False)
     owner = await connect("postgres", "ci-test")
     try:
-        await owner.execute("""
-            CREATE SCHEMA trial;
-            CREATE TABLE trial.samples(
-                run_id uuid NOT NULL, seq bigint NOT NULL, sampled_at timestamptz NOT NULL,
-                time_ns bigint NOT NULL, entity_id text NOT NULL, payload jsonb NOT NULL,
-                PRIMARY KEY(run_id, seq));
-            GRANT USAGE ON SCHEMA trial TO trial_writer;
-            GRANT SELECT, INSERT ON trial.samples TO trial_writer;
-        """)
+        await owner.execute(Path("trial.sql").read_text())
         row = dict(time=datetime(2026,1,1,tzinfo=timezone.utc), time_ns=1767225600000000000,
                    entity_id="sensor.test", state="0", measurement="°C", value=0.0,
                    attributes={"label":"Öl"}, raw_fields={})
@@ -49,7 +46,29 @@ async def check_trial(admin):
         assert trial.stopped and trial.confirmed == 2
         assert not await owner.fetchval("SELECT EXISTS(SELECT FROM trial.samples WHERE seq=2)")
         assert not await owner.fetchval("SELECT has_table_privilege('trial_writer','trial.samples','DELETE')")
-        assert await owner.execute("DELETE FROM trial.samples WHERE run_id=$1", trial.run_id) == "DELETE 3"
+        settings = dict(host="127.0.0.1", port=5432, ssl="verify-full",
+                        trial_writer="ci-trial", trial_cleaner="ci-clean")
+        # Only the disposable PostgreSQL container has TLS disabled.
+        with patch.object(live, "tls_option", return_value=False):
+            report = await live.inspect_run(settings, trial.run_id)
+            assert report["total"] == 3 and report["gaps"] == 1
+            await live.inspect_run(settings, trial.run_id, report)
+            from unittest.mock import AsyncMock
+            capture = SimpleNamespace(hass=True, on_sample=None)
+            manager = live.TrialManager(capture, settings, AsyncMock())
+            status = await manager.command("start")
+            capture.on_sample(row)
+            async with asyncio.timeout(5):
+                while manager.writer and not manager.writer.confirmed:
+                    await asyncio.sleep(.01)
+            manager.stop()
+            if manager.task:
+                await manager.task
+            review = await manager.command("review", status["run"])
+            assert review["report"]["total"] == review["confirmed"] == 1
+            assert review["report"]["invalid"] == 0
+            await manager.command("delete", status["run"], review["token"])
+            assert not manager.meta
         assert await owner.fetchval("SELECT count(*) FROM trial.samples WHERE run_id=$1", other.run_id) == 2
         assert await owner.fetchval("SELECT count(*) FROM trial.samples") == 2
     finally:

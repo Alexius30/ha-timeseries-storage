@@ -5,6 +5,7 @@ from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import CoreState, callback
 import asyncio
 from .database import CheckError, probe
+from .trial import TrialManager
 from .capture import CaptureEngine, BATCH
 from .configuration import evaluate
 
@@ -81,6 +82,7 @@ async def configuration(hass, connection, msg):
             return
         capture = runtime.get("capture")
         connection.send_result(msg["id"], {**result,
+            "trial": runtime["trial"].status() if runtime.get("trial") else None,
             "history_configured": bool(entry.data.get("password")),
             "capture": capture.snapshot() if capture is not None else None})
 
@@ -112,6 +114,30 @@ def capture_status(hass, connection, msg):
     connection.send_result(msg["id"], capture.snapshot())
 
 
+@websocket_api.websocket_command({
+    vol.Required("type"): DOMAIN + "/trial",
+    vol.Required("action"): vol.In(["start", "status", "stop", "review", "delete"]),
+    vol.Optional("run"): str, vol.Optional("token"): str,
+    vol.Optional("confirm"): bool,
+})
+@websocket_api.async_response
+async def trial_command(hass, connection, msg):
+    if not connection.user.is_admin:
+        connection.send_error(msg["id"], "unauthorized", "Administratorrechte erforderlich.")
+        return
+    manager = hass.data[DOMAIN].get("trial")
+    if not manager or (msg["action"] in ("start", "delete") and not msg.get("confirm")):
+        connection.send_error(msg["id"], "unavailable", "Freigabe oder Integration fehlt.")
+        return
+    try:
+        result = await manager.command(msg["action"], msg.get("run", ""), msg.get("token", ""))
+    except Exception:
+        connection.send_error(msg["id"], "trial_failed",
+                              "Testaktion fehlgeschlagen. Status, Testzugänge und Berechtigungen prüfen.")
+    else:
+        connection.send_result(msg["id"], result)
+
+
 async def setup(hass):
     state = hass.data[DOMAIN]
     if not state.get("registered"):
@@ -119,6 +145,7 @@ async def setup(hass):
         websocket_api.async_register_command(hass, ui_failure)
         websocket_api.async_register_command(hass, history_probe)
         websocket_api.async_register_command(hass, capture_status)
+        websocket_api.async_register_command(hass, trial_command)
         state["registered"] = True
     version = str((await async_get_integration(hass, DOMAIN)).version)
     prefs = Preferences(Store(hass, 1, DOMAIN + ".preferences"), version,

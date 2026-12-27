@@ -40,6 +40,9 @@ async def test_capture_lifecycle(hass, tmp_path):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
         engine = hass.data[DOMAIN]["capture"]
+        assert hass.services.has_service(DOMAIN, "stop_trial")
+        await hass.services.async_call(DOMAIN, "stop_trial", {}, blocking=True)
+        assert engine.on_sample is None
         config = defaults()
         config["categories"] = [dict(id="energy", name="Energy", icon="flash", color="#3988ce")]
         config["groups"] = [dict(id="power", name="Power", icon="timer", color="#3988ce",
@@ -61,6 +64,7 @@ async def test_capture_lifecycle(hass, tmp_path):
         await publish(2000, "W")
         assert engine.last[entity]["value"] == 2000
         assert await hass.config_entries.async_unload(entry.entry_id)
+        assert not hass.services.has_service(DOMAIN, "stop_trial")
         before = engine.snapshot()
         await publish(2100, "W")
         assert engine.snapshot() == before

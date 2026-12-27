@@ -19,14 +19,30 @@ class StorageFlow(ConfigFlow, domain=DOMAIN):
         entry = self._get_reconfigure_entry()
         errors = {}
         if user_input is not None:
+            manager = self.hass.data.get(DOMAIN, {}).get("trial")
+            if manager and (manager.writer or manager.lock.locked() or (
+                    manager.meta and (not user_input["enabled"] or
+                    [user_input["host"], user_input["port"]] != manager.meta["target"]))):
+                return self.async_abort(reason="trial_pending")
             if not user_input["enabled"]:
                 return self.async_update_reload_and_abort(entry, data={})
             settings = {**user_input, "host": user_input["host"].strip()}
             settings["ca_file"] = settings.get("ca_file", "").strip()
             try:
+                from .trial import configured, connect
+                if settings.get("trial_writer") or settings.get("trial_cleaner"):
+                    if not configured(settings):
+                        raise CheckError("trial")
+                    for clean in (False, True):
+                        conn = await connect(settings, clean)
+                        conn.terminate()
+                elif manager and manager.meta:
+                    raise CheckError("trial")
                 await probe(settings)
             except CheckError as exc:
                 errors["base"] = str(exc)
+            except Exception:
+                errors["base"] = "trial"
             else:
                 return self.async_update_reload_and_abort(entry, data=settings)
         data = user_input or entry.data
@@ -41,5 +57,7 @@ class StorageFlow(ConfigFlow, domain=DOMAIN):
                 vol.Required("ssl", default=data.get("ssl", "prefer")):
                     vol.In(TLS_MODES),
                 vol.Optional("ca_file", description={"suggested_value": data.get("ca_file", "")}): str,
+                vol.Optional("trial_writer"): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
+                vol.Optional("trial_cleaner"): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
                 vol.Optional("password"): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
             }))

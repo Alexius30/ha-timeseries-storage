@@ -1,6 +1,6 @@
 # HA Timeseries Storage
 
-Eigenständige Home-Assistant-Integration für TimescaleDB.  Noch keine produktive Aufzeichnung, keine Änderung am Recorder oder an InfluxDB.
+Eigenständige Home-Assistant-Integration für TimescaleDB.  Keine produktive Daueraufzeichnung, keine Änderung am Recorder oder an InfluxDB.
 
 ## Konfiguration ab 0.1.0b6
 
@@ -135,38 +135,37 @@ Verfügbarkeitswechsel einschließlich Rückkehr werden sofort simuliert.
 Bei Schwellenprofilen gelten Attributänderungen weiterhin als eigener Auslöser
 nach Ablauf des Mindestabstands.
 
-### Vorgabe für den späteren Schreibtest (noch nicht aktiv)
 
-Nur manueller Start, isolierte Test-ID, maximal zehn Minuten. Manueller Not-Aus
-unabhängig vom Ablauf-Timer, auch über eine HA-Aktion bei ausgefallenem Panel.
-Vor jedem Schreibblock Laufzeit und Freigabe prüfen. Bei Stopp weitere Schreibvorgänge
-sperren, offene Transaktion abbrechen und Status verifizieren. Kein automatischer
-Wiederanlauf. Erst nach Auswertung und separater manueller Bestätigung ausschließlich
-diese Test-ID entfernen und Bereinigung prüfen.
+### b20 – Freiwilliger Schreibtest
 
-### b19 – Technische Vorbereitung
+Ohne expliziten Start bleibt die Simulation aktiv. Kein Test schreibt nach ha_history.
+Die Datenbank des Tests ist eine separate normale PostgreSQL-Datenbank auf demselben
+Server. Der Test misst daher keine Kompression oder Schreibleistung der Hypertable.
 
-Die Integration startet keinen Testlauf. Der manuelle Lesetest prüft zusätzlich,
-ob ein gültiger, nicht partieller B-Tree-Index mit führender Zeitspalte existiert.
-Er verändert weder Schema noch Daten und benötigt keine neuen Rechte.
+1. Als Administrator separat die leere Datenbank timeseries_trial sowie zwei LOGIN-Rollen
+   trial_writer und trial_cleaner mit verschiedenen neuen Passwörtern ohne Mitgliedschaften
+   oder erhöhte Rechte anlegen. Keiner Rolle Zugriff auf die Historientabellen gewähren.
+   In pgAdmin ausschließlich in timeseries_trial das Skript [trial.sql](trial.sql)
+   einmal ausführen. Die Integration führt keine DDL aus.
+2. In HA „Neu konfigurieren“ öffnen. Bestehenden Lesezugang und beide Testpasswörter
+   eingeben. TLS ist für den Test erforderlich, prefer wird auf require angehoben.
+   Für Serveridentitätsprüfung verify-full mit passender CA wählen.
+3. In der Übersicht manuell starten und bestätigen. Ab jetzt werden bis zu 600 Sekunden
+   die simulierten Messpunkte inklusive Attribute zusätzlich im Testbereich gespeichert.
+   Währenddessen Filter und Profile unverändert lassen. HA muss nicht geöffnet bleiben.
+4. Zum vorzeitigen Abbruch Not-Aus oder HA-Aktion ha_timeseries_storage.stop_trial
+   verwenden. Zeitlimit und Abbruch sperren neue Blöcke und brechen laufende Arbeit ab.
+   Bereits abgeschickte Commits können bestätigt oder unbestätigt sein. Restliche Puffer
+   werden verworfen. Ein Neustart setzt den Test niemals fort.
+5. „Test auswerten“ prüft den Datenbestand nach Lauf-ID. Sequenzlücken sind fehlende
+   Blocknummern innerhalb der Messpunktfolge, keine erwarteten Sensorintervalle.
+   Gleiche Entität und Zeit sind Hinweise auf mögliche Duplikate. Bei Neustart kann
+   die Simulationssumme unbekannt sein. Die Test-ID bleibt im lokalen HA-Speicher.
+   Nur nach Prüfung und gesonderter Bestätigung wird der angezeigte Lauf gelöscht.
+   Ohne Bestätigung bleiben Testdaten und die Sperre gegen weitere Läufe erhalten.
+   Vor Entfernen der Integration den Test bereinigen. Passwörter danach bei Bedarf
+   über „Neu konfigurieren“ mit leeren Testfeldern entfernen.
 
-Das Modul persistence.py hat keine Anbindung an HA, keinen Verbindungsaufbau
-mit HA-Zugangsdaten und keinen Startdienst. Nur der CI-Test stellt eine Verbindung
-zur separaten Wegwerfdatenbank timeseries_trial bereit. Die normale PostgreSQL-Tabelle
-trial.samples ist für kurze Testläufe vorgesehen. Sie liegt außerhalb der Hypertable
-und enthält je Lauf eine fortlaufende Nummer, Entität, UTC-Zeit, Nanosekunden und JSONB.
-Damit bleiben auch zwei Messpunkte mit demselben Zeitstempel unterscheidbar.
-
-Pro Block gelten maximal 128 Zeilen und 1 MiB für JSON und Entitätsnamen.
-Eine Transaktion prüft vor dem Commit alle Inhalte. Ein identischer Wiederholungsversuch
-ist zulässig, ein widersprüchlicher Inhalt bricht den Block ab. Bei Verbindungsfehler
-oder Zeitüberschreitung ist eine Wiederholung mit unverändertem Block möglich.
-Nach endgültigem Fehler oder Abbruch endet der Lauf. Bestätigte Zeilen, Fehler,
-Wiederholungen und letzte Blockdauer bleiben im RAM. Bei unklarer Commit-Bestätigung
-muss vor der Auswertung der Datenbestand nach Lauf-ID abgeglichen werden.
-Es gibt keine dauerhafte Warteschlange und keinen automatischen Neustart.
-
-Der Not-Aus im Modul sperrt neue Blöcke und bricht die laufende Aufgabe ab.
-Bedienelemente, HA-Aktion, automatischer Stopp, Auswertung und manuell bestätigte
-Bereinigung werden erst mit dem späteren Test implementiert. Keine produktiven
-Zugangsdaten ändern oder Testtabellen anlegen.
+Die Warteschlange fasst 256 Punkte. Überlauf oder endgültiger Fehler beendet den Test.
+Je Transaktion maximal 128 Punkte und 1 MiB JSON und Entitätsnamen. Ein erneuter Versuch
+bei Verbindungsfehler verwendet dieselbe Sequenz und prüft jeden Inhalt vor dem Commit.
