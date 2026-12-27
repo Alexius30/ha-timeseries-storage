@@ -89,6 +89,13 @@ class CaptureTests(unittest.TestCase):
         self.assertIsNone(result)
         self.assertEqual(self.engine.snapshot()["invalid"], 1)
 
+    def test_removed_state_is_ignored_not_stored(self):
+        event = self.event("10", old=None)
+        event.data["new_state"] = None
+        self.assertIsNone(self.engine.process(event))
+        self.assertEqual(self.engine.snapshot()["ignored"], 1)
+        self.assertEqual(self.engine.snapshot()["invalid"], 0)
+
     def test_unrelated_configuration_save_preserves_sampling_baseline(self):
         self.engine.process(self.event("10", old=None))
         baseline = self.engine.last["sensor.power"]
