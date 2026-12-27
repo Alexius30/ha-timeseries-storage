@@ -71,7 +71,7 @@ def normalize_event(event):
         "value": value,
         "state": state,
         "attributes": attrs,
-        "raw_fields": {"state": state, "attributes": attrs},
+        "raw_fields": {},
         "state_changed": old is None or str(old.state) != state,
         "attributes_changed": old is None or old_attrs != attrs,
     }
