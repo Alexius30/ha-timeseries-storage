@@ -21,7 +21,7 @@ class CaptureTests(unittest.TestCase):
         self.start = datetime(2026, 12, 27, tzinfo=timezone.utc)
 
     def event(self, state, seconds=0, attrs=None, old="0", old_attrs=None, stamp=None):
-        new_state = SimpleNamespace(entity_id="sensor.power", state=state,
+        new_state = SimpleNamespace(entity_id="sensor.power", state=state, name="Power",
                                     attributes=attrs or {"unit_of_measurement": "W"},
                                     last_updated=stamp or self.start + timedelta(seconds=seconds))
         old_state = None if old is None else SimpleNamespace(state=old,
@@ -88,6 +88,16 @@ class CaptureTests(unittest.TestCase):
             "unit_of_measurement": "W", "invalid": float("nan")}))
         self.assertIsNone(result)
         self.assertEqual(self.engine.snapshot()["invalid"], 1)
+
+    def test_live_unit_change_rechecks_the_existing_filter(self):
+        config = {**self.config, "rules": [
+            dict(field="unit", value="W", action="include", group="profile")]}
+        self.engine.configure(config, [self.row])
+        event = self.event("10", attrs={"unit_of_measurement": "kW"}, old="10")
+        self.assertIsNone(self.engine.handle_event(event))
+        self.assertEqual(self.engine.rows["sensor.power"]["unit"], "kW")
+        self.assertEqual(self.engine.results["sensor.power"]["status"], "unselected")
+        self.assertEqual(self.engine.snapshot()["filtered"], 1)
 
     def test_removed_state_is_ignored_not_stored(self):
         event = self.event("10", old=None)
