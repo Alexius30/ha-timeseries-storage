@@ -1,6 +1,7 @@
 """Dry-run HA event capture. This module never persists measurement data."""
 from copy import deepcopy
 from datetime import datetime, timezone
+import hashlib
 import json
 import math
 
@@ -79,6 +80,9 @@ class CaptureEngine:
         self.results = {}
         self.profiles = {}
         self.last = {}
+        self.hass = None
+        self._unsubscribe = None
+        self._timer = None
         self.stats = {"events": 0, "eligible": 0, "simulated": 0,
                       "filtered": 0, "deferred": 0, "invalid": 0}
 
@@ -89,6 +93,90 @@ class CaptureEngine:
         self.profiles = {item["id"]: item for item in config["groups"]}
         # Reconfiguration must not carry sampling history across changed rules.
         self.last.clear()
+        if self.hass is not None:
+            self._seed()
+            self._schedule()
+
+    def start(self, hass):
+        """Subscribe once and seed the simulation from HA's current state cache."""
+        if self.hass is not None:
+            return
+        self.hass = hass
+        self._unsubscribe = hass.bus.async_listen("state_changed", self.handle_event)
+        self._seed()
+        self._schedule()
+
+    def stop(self):
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+        if self._unsubscribe is not None:
+            self._unsubscribe()
+            self._unsubscribe = None
+        self.hass = None
+
+    def _seed(self):
+        if self.hass is None:
+            return
+        from types import SimpleNamespace
+        now = datetime.now(timezone.utc)
+        for entity, result in self.results.items():
+            if result.get("status") not in ("included", "provisional"):
+                continue
+            state = self.hass.states.get(entity)
+            if state is not None:
+                self.process(SimpleNamespace(time_fired=now, data={
+                    "entity_id": entity, "old_state": None, "new_state": state}))
+
+    def handle_event(self, event):
+        self.process(event)
+        self._schedule()
+
+    def _schedule(self):
+        if self.hass is None:
+            return
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
+        now = datetime.now(timezone.utc)
+        due = []
+        for entity, result in self.results.items():
+            previous = self.last.get(entity)
+            if previous is None or result.get("status") not in ("included", "provisional"):
+                continue
+            profile = self.profiles.get(result.get("group"))
+            mode = profile["mode"] if profile else "fixed"
+            if mode in ("fixed", "combined"):
+                seconds = profile["seconds"] if profile else self.config["interval"]
+                due.append(previous["time"] + __import__("datetime").timedelta(seconds=seconds))
+        if due:
+            delay = max(0.05, (min(due) - now).total_seconds())
+            self._timer = self.hass.loop.call_later(delay, self._on_due)
+
+    def _on_due(self):
+        self._timer = None
+        if self.hass is None:
+            return
+        from types import SimpleNamespace
+        now = datetime.now(timezone.utc)
+        for entity, result in self.results.items():
+            previous = self.last.get(entity)
+            if previous is None or result.get("status") not in ("included", "provisional"):
+                continue
+            profile = self.profiles.get(result.get("group"))
+            mode = profile["mode"] if profile else "fixed"
+            if mode not in ("fixed", "combined"):
+                continue
+            seconds = profile["seconds"] if profile else self.config["interval"]
+            if (now - previous["time"]).total_seconds() < seconds:
+                continue
+            state = self.hass.states.get(entity)
+            if state is None:
+                self.last.pop(entity, None)
+                continue
+            self.process(SimpleNamespace(time_fired=now, data={
+                "entity_id": entity, "old_state": state, "new_state": state}))
+        self._schedule()
 
     def process(self, event):
         """Return a simulated measurement or None. No queue or database is touched."""
@@ -115,8 +203,10 @@ class CaptureEngine:
         stamp = datetime.fromisoformat(record["time"].replace("Z", "+00:00"))
         previous = self.last.get(entity)
         force_state = record["state"] in ("unknown", "unavailable")
+        attrs_hash = hashlib.sha256(json.dumps(record["attributes"], sort_keys=True, ensure_ascii=False,
+                                                allow_nan=False, separators=(",", ":")).encode()).hexdigest()
         changed = (previous is None or record["state"] != previous["state"]
-                   or record["attributes"] != previous["attributes"])
+                   or attrs_hash != previous["attributes_hash"])
         elapsed = (stamp - previous["time"]).total_seconds() if previous else None
         numeric_delta = (abs(record["value"] - previous["value"])
                          if previous and record["value"] is not None
@@ -129,12 +219,12 @@ class CaptureEngine:
             accepted = changed
         elif mode == "threshold":
             accepted = changed and elapsed >= minimum and (
-                record["attributes"] != previous["attributes"]
+                attrs_hash != previous["attributes_hash"]
                 or numeric_delta is not None and numeric_delta >= threshold)
         elif mode == "combined":
             accepted = (elapsed >= seconds or
                         changed and elapsed >= minimum and
-                        (record["attributes"] != previous["attributes"]
+                        (attrs_hash != previous["attributes_hash"]
                          or numeric_delta is not None and numeric_delta >= threshold))
         else:  # fixed interval: event-triggered samples are admitted only when due.
             accepted = elapsed >= seconds
@@ -146,7 +236,7 @@ class CaptureEngine:
         record["group"] = result.get("group") or "@default"
         record["strategy"] = mode
         self.last[entity] = {"time": stamp, "state": record["state"],
-                             "value": record["value"], "attributes": record["attributes"]}
+                             "value": record["value"], "attributes_hash": attrs_hash}
         self.stats["simulated"] += 1
         return record
 
