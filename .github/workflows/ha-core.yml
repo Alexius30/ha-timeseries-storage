@@ -1,0 +1,53 @@
+name: Home Assistant Core
+on: pull_request
+permissions:
+  contents: read
+concurrency:
+  group: ha-core-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  integration:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - core: "2026.12.3"
+            helpers: pytest-homeassistant==2026.12.3
+          - core: "2026.10.4"
+            helpers: pytest-homeassistant-custom-component==0.13.375
+    name: Core ${{ matrix.core }}
+    env:
+      HA_CORE: ${{ matrix.core }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: .github/workflows/ha-core.yml
+      - run: python -m pip install "homeassistant==$HA_CORE" "${{ matrix.helpers }}" asyncpg==0.31.0
+      - name: Install matching HA frontend
+        run: |
+          python - <<'PY'
+          import json, subprocess, sys
+          from importlib.resources import files
+          manifest = files("homeassistant.components.frontend") / "manifest.json"
+          requirements = json.loads(manifest.read_text())["requirements"]
+          subprocess.check_call([sys.executable, "-m", "pip", "install", *requirements])
+          PY
+      - name: Verify installed Core version and dependencies
+        run: |
+          python -m pip check
+          python - <<'PY'
+          import os
+          from importlib.metadata import version
+          actual = version("homeassistant")
+          print(f"Installed Home Assistant Core {actual}")
+          if actual != os.environ["HA_CORE"]:
+              raise SystemExit("Unexpected Home Assistant version")
+          PY
+      - run: python -m pytest -p no:respx -q --asyncio-mode=auto tests/ha/capture_ha.py

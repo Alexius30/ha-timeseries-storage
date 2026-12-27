@@ -45,6 +45,7 @@ async def async_unload_entry(hass, entry):
     for stop in hass.data[DOMAIN].pop("listeners", []):
         stop()
     hass.data[DOMAIN].pop("preferences", None)
+    hass.data[DOMAIN].pop("capture", None)
     hass.data[DOMAIN].pop("entry", None)
     frontend.async_remove_panel(hass, PANEL, warn_if_unknown=False)
     return True
