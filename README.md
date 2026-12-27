@@ -91,7 +91,11 @@ den Lesezugriff aktivieren, Host und Port prüfen und das Passwort der Rolle
 `timeseries_storage` eingeben. Ziel ist fest `ha_history` auf PostgreSQL 18 mit
 TimescaleDB. Nur CONNECT, USAGE auf public sowie SELECT auf public.entities und
 public.measurements benötigt. Keine zusätzlichen Rollen vergeben. TLS prefer kann auf
-Klartext zurückfallen. Bei vertrauenswürdigem Serverzertifikat verify-full wählen.
+Klartext zurückfallen. Für die eigene CA `verify-full` wählen, den Hostnamen aus dem
+Serverzertifikat verwenden und unter CA-Zertifikat z. B. `/config/ssl/timescale-pki/ca.crt`
+eintragen (PEM, .crt oder .pem, maximal 1 MiB, nur öffentliche Zertifikate).
+Bei leerem Feld gelten die bisherigen Treibereinstellungen. `verify-ca` prüft die
+Kette ohne Hostnamen. Bei Fehlern bleibt der bisherige Eintrag aktiv.
 Das Passwort liegt im HA-Konfigurationseintrag. Zugriff auf HA-Sicherungen schützen.
 
 Beim Speichern und auf ausdrücklichen Klick unter Timeseries Storage → Datenverwaltung

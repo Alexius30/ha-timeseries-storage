@@ -73,3 +73,17 @@ class ReaderTests(IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(db.CheckError, "^timeout$"):
                 await db.probe(settings)
             self.assertEqual(self.conn.terminate.call_count, 2)
+
+    async def test_custom_ca_no_fallback(self):
+        driver = MagicMock()
+        error = db.ssl.SSLCertVerificationError("sensitive details")
+        error.verify_code = 62
+        driver.connect = AsyncMock(side_effect=error)
+        settings = dict(host=db.HOST, port=5432, password="secret", ssl="verify-full",
+                        ca_file="/config/ssl/test.crt")
+        with patch.dict(sys.modules, {"asyncpg": driver}), patch.object(db, "tls_option") as option:
+            with self.assertRaisesRegex(db.CheckError, "^tls_hostname$"):
+                await db.probe(settings)
+            option.assert_called_once_with("verify-full", settings["ca_file"])
+            driver.connect.assert_awaited_once()
+            self.assertIs(driver.connect.call_args.kwargs["ssl"], option.return_value)

@@ -2,6 +2,11 @@
 import asyncio
 from datetime import timezone
 import math
+from pathlib import Path
+import ssl
+
+CA_ROOT = Path("/config/ssl")
+TLS_MODES = ("prefer", "verify-full", "verify-ca", "disable")
 
 DATABASE = "ha_history"
 ROLE = "timeseries_storage"
@@ -75,6 +80,27 @@ async def inspect_history(conn):
                     samples=samples)
 
 
+def tls_option(mode, ca_file):
+    """Keep driver defaults for existing entries. Load custom trust off the event loop."""
+    if mode not in TLS_MODES or (ca_file and mode in ("disable", "prefer")):
+        raise CheckError("tls_mode")
+    if not ca_file:
+        return mode
+    try:
+        path = Path(ca_file).resolve(strict=True)
+        if (not path.is_relative_to(CA_ROOT) or path.suffix not in (".crt", ".pem")
+                or not path.is_file() or path.stat().st_size > 1048576):
+            raise ValueError
+        pem = path.read_text(encoding="ascii")
+        if "PRIVATE KEY" in pem:
+            raise ValueError
+        context = ssl.create_default_context(cadata=pem)
+        context.check_hostname = mode == "verify-full"
+        return context
+    except (OSError, RuntimeError, ValueError):
+        raise CheckError("ca_file") from None
+
+
 async def probe(settings):
     if not settings.get("password"):
         raise CheckError("disabled")
@@ -82,9 +108,10 @@ async def probe(settings):
 
     try:
         async with asyncio.timeout(12):
+            tls = await asyncio.to_thread(tls_option, settings["ssl"], settings.get("ca_file"))
             conn = await asyncpg.connect(
                 host=settings["host"], port=settings["port"], database=DATABASE,
-                user=ROLE, password=settings["password"], ssl=settings["ssl"],
+                user=ROLE, password=settings["password"], ssl=tls,
                 timeout=5, command_timeout=5, statement_cache_size=0,
                 server_settings={"default_transaction_read_only": "on", "search_path": "pg_catalog",
                                  "statement_timeout": "4500", "lock_timeout": "1000",
@@ -95,6 +122,9 @@ async def probe(settings):
                 conn.terminate()
     except CheckError:
         raise
+    except ssl.SSLCertVerificationError as exc:
+        code = {62: "tls_hostname", 64: "tls_hostname", 10: "tls_expired"}
+        raise CheckError(code.get(getattr(exc, "verify_code", None), "tls_certificate")) from None
     except (TimeoutError, asyncpg.QueryCanceledError):
         raise CheckError("timeout") from None
     except asyncpg.InvalidAuthorizationSpecificationError:
