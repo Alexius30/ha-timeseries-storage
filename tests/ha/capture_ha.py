@@ -2,20 +2,28 @@
 from unittest.mock import patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from importlib.util import find_spec
+
+if find_spec("pytest_homeassistant"):
+    from pytest_homeassistant.common import MockConfigEntry
+else:
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    @pytest.fixture(autouse=True)
+    def legacy_custom_integrations(enable_custom_integrations):
+        """Older HA test helpers require explicit custom component loading."""
+
+    @pytest.fixture(autouse=True)
+    def mock_bluetooth_adapters():
+        """Legacy helpers patch a removed Bluetooth API unrelated to storage."""
 
 from custom_components.ha_timeseries_storage import DOMAIN
 from custom_components.ha_timeseries_storage.api import inventory
 from custom_components.ha_timeseries_storage.configuration import defaults
 
 
-@pytest.fixture(autouse=True)
-def mock_bluetooth_adapters():
-    """No Bluetooth integration here. The plugin patches a removed adapter API."""
-
-
 @pytest.mark.asyncio
-async def test_capture_lifecycle(hass, enable_custom_integrations, tmp_path):
+async def test_capture_lifecycle(hass, tmp_path):
     hass.config.config_dir = str(tmp_path)
     entity = "sensor.test_power"
 
