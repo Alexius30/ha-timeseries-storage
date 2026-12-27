@@ -57,7 +57,7 @@ async def configuration(hass, connection, msg):
         if msg["action"] == "save":
             capture = hass.data[DOMAIN].get("capture")
             if capture is not None:
-                capture.configure(result["config"], list(capture.rows.values()),
+                capture.configure(result["config"], result.get("rows", list(capture.rows.values())),
                                   result.get("known"), result.get("results"))
     except ValueError as exc:
         prefs.log("warning", "config.invalid", str(exc))
