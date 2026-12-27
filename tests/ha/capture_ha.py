@@ -63,3 +63,54 @@ async def test_capture_lifecycle(hass, tmp_path):
         assert hass.data[DOMAIN]["capture"] is not engine
         assert await hass.config_entries.async_unload(entry.entry_id)
         connect.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_large_startup(hass, tmp_path):
+    """Run on both HA versions. Check work bounds rather than runner speed."""
+    import asyncio
+    from time import perf_counter
+    from custom_components.ha_timeseries_storage.capture import BATCH, CaptureEngine
+
+    hass.config.config_dir = str(tmp_path)
+    ids = [f"sensor.load_{i}" for i in range(3000)]
+    set_ids = set(ids)
+    for entity in ids:
+        hass.states.async_set(entity, "1")
+    await hass.async_block_till_done()
+    config = defaults()
+    config["rules"] = [dict(field="domain", value="sensor", action="include", group="")]
+    engine = CaptureEngine()
+    engine.configure(config, [r for r in inventory(hass)[0] if r["entity"] in set_ids])
+    try:
+        started = perf_counter()
+        engine.start(hass)
+        assert len(engine.last) == BATCH
+        pending = next(iter(engine._pending))
+        hass.states.async_set(pending, "2")
+        await hass.async_block_till_done()
+        for _ in range(len(ids) // BATCH + 1):
+            if not engine._pending:
+                break
+            await asyncio.sleep(0)
+        assert len(engine.last) == len(ids)
+        assert engine.last[pending]["state"] == "2"
+        assert engine.stats["simulated"] == len(ids)
+        seeded = perf_counter()
+        with patch.object(engine, "_schedule", wraps=engine._schedule) as schedule:
+            for entity in ids[:500]:
+                hass.states.async_set(entity, "unavailable")
+            await hass.async_block_till_done()
+            schedule.assert_not_called()
+        assert engine.stats["simulated"] == len(ids) + 500
+        print(f"Seed {seeded-started:.3f}s, burst {perf_counter()-seeded:.3f}s")
+    finally:
+        engine.stop()
+    engine = CaptureEngine()
+    engine.configure(config, inventory(hass)[0])
+    engine.start(hass)
+    engine.stop()
+    before = engine.snapshot()
+    await asyncio.sleep(0)
+    assert engine.snapshot() == before
+    assert not engine._pending and engine._timer is None
