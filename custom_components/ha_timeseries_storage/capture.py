@@ -1,11 +1,16 @@
 """Dry-run HA event capture. This module never persists measurement data."""
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
+import logging
+from time import perf_counter
 import hashlib
 import json
 import math
 
-from .configuration import evaluate
+from .configuration import evaluate, prepare
+
+_LOGGER = logging.getLogger(__name__)
+BATCH = 64
 
 
 class CaptureError(ValueError):
@@ -60,7 +65,7 @@ def normalize_event(event):
         value = None
     old = data.get("old_state")
     try:
-        old_attrs = _attributes(dict(old.attributes)) if old is not None else {}
+        old_attrs = attrs if old is new else (_attributes(dict(old.attributes)) if old is not None else {})
     except (TypeError, ValueError):
         raise CaptureError("attributes") from None
     return {
@@ -90,6 +95,10 @@ class CaptureEngine:
         self.hass = None
         self._unsubscribe = None
         self._timer = None
+        self._seed_handle = None
+        self._pending = {}
+        self._deadline = None
+        self._retry = {}
         self.stats = {"events": 0, "eligible": 0, "simulated": 0,
                       "filtered": 0, "deferred": 0, "ignored": 0, "invalid": 0}
 
@@ -105,7 +114,9 @@ class CaptureEngine:
 
     def configure(self, config, rows, known=None, results=None):
         previous_results, previous_profiles, previous_config = self.results, self.profiles, self.config
-        self.config = deepcopy(config)
+        if config != self.config:
+            self.config = deepcopy(config)
+            self._prepared = prepare(self.config)
         self.rows = {row["entity"]: row for row in rows}
         self.known = ({key: set(values) for key, values in known.items()}
                       if known is not None else None)
@@ -119,6 +130,7 @@ class CaptureEngine:
             new = self._policy(self.results.get(entity), self.profiles, self.config)
             if old != new:
                 changed.add(entity)
+                self._retry.pop(entity, None)
                 self.last.pop(entity, None)
         if self.hass is not None:
             self._sync_listener()
@@ -129,8 +141,10 @@ class CaptureEngine:
         """Subscribe only while at least one entity is eligible for simulation."""
         if self.hass is not None:
             return
+        started = perf_counter()
         self.hass = hass
         self._sync_listener()
+        _LOGGER.debug("Listener registration %.2f ms", (perf_counter()-started)*1000)
         self._seed()
         self._schedule()
 
@@ -156,6 +170,11 @@ class CaptureEngine:
             self.handle_event(event)
 
     def stop(self):
+        if self._seed_handle is not None:
+            self._seed_handle.cancel()
+            self._seed_handle = None
+        self._pending.clear()
+        self._deadline = None
         if self._timer is not None:
             self._timer.cancel()
             self._timer = None
@@ -167,17 +186,28 @@ class CaptureEngine:
     def _seed(self, only=None):
         if self.hass is None:
             return
+        for entity in self.results if only is None else only:
+            if self.results.get(entity, {}).get("status") in ("included", "provisional"):
+                self._pending[entity] = None
+            else:
+                self._pending.pop(entity, None)
+        if self._pending and self._seed_handle is None:
+            self._seed_start = perf_counter()
+            self._seed_batch()
+
+    def _seed_batch(self):
         from types import SimpleNamespace
-        now = datetime.now(timezone.utc)
-        for entity, result in self.results.items():
-            if only is not None and entity not in only:
-                continue
-            if result.get("status") not in ("included", "provisional"):
-                continue
+        self._seed_handle = None
+        for _ in range(min(BATCH, len(self._pending))):
+            entity, _ = self._pending.popitem()
             state = self.hass.states.get(entity)
             if state is not None:
-                self.process(SimpleNamespace(time_fired=now, data={
+                self.handle_event(SimpleNamespace(time_fired=datetime.now(timezone.utc), data={
                     "entity_id": entity, "old_state": None, "new_state": state}))
+        if self._pending:
+            self._seed_handle = self.hass.loop.call_soon(self._seed_batch)
+        else:
+            _LOGGER.debug("Seed completed in %.2f ms", (perf_counter()-self._seed_start)*1000)
 
     def _refresh_metadata(self, event):
         data = getattr(event, "data", {})
@@ -192,7 +222,7 @@ class CaptureEngine:
             "unit": unit.strip() if isinstance(unit, str) and unit.strip() else None,
             "device_class": attrs.get("device_class"),
             "state_class": attrs.get("state_class"),
-            "name": state.name,
+            "name": getattr(state, "name", row.get("name")),
         }
         changed_fields = {key for key, value in updates.items() if row.get(key) != value}
         if not changed_fields:
@@ -201,20 +231,27 @@ class CaptureEngine:
         self.rows[entity] = updated
         if changed_fields & {"unit", "device_class", "state_class"}:
             previous = self.results.get(entity)
-            _, result = evaluate(self.config, [updated], self.known)
+            _, result = evaluate(self.config, [updated], self.known, prepared=self._prepared)
             current = result[entity]
             self.results[entity] = current
             if self._policy(previous, self.profiles, self.config) != self._policy(
                     current, self.profiles, self.config):
+                self._retry.pop(entity, None)
                 self.last.pop(entity, None)
                 self._sync_listener()
         return True
 
     def handle_event(self, event):
-        metadata_changed = self._refresh_metadata(event)
+        self._pending.pop(event.data.get("entity_id"), None)
+        self._refresh_metadata(event)
+        return self._accept(event)
+
+    def _accept(self, event):
         record = self.process(event)
-        if metadata_changed or (record is not None and record["strategy"] in ("fixed", "combined")):
-            self._schedule()
+        if self.hass and record and record["strategy"] in ("fixed", "combined"):
+            profile = self.profiles.get(record["group"])
+            seconds = profile["seconds"] if profile else self.config["interval"]
+            self._arm(record["time"] + timedelta(seconds=seconds))
         return record
 
     def _schedule(self):
@@ -223,7 +260,6 @@ class CaptureEngine:
         if self._timer is not None:
             self._timer.cancel()
             self._timer = None
-        now = datetime.now(timezone.utc)
         due = []
         for entity, result in self.results.items():
             previous = self.last.get(entity)
@@ -233,10 +269,20 @@ class CaptureEngine:
             mode = profile["mode"] if profile else "fixed"
             if mode in ("fixed", "combined"):
                 seconds = profile["seconds"] if profile else self.config["interval"]
-                due.append(previous["time"] + timedelta(seconds=seconds))
+                due.append(self._retry.get(entity, previous["time"] + timedelta(seconds=seconds)))
+        self._deadline = None
         if due:
-            delay = max(0.05, (min(due) - now).total_seconds())
-            self._timer = self.hass.loop.call_later(delay, self._on_due)
+            self._arm(min(due))
+
+    def _arm(self, deadline):
+        # A postponed deadline can safely wake early. Recheck it when the timer fires.
+        if self._timer is not None:
+            if deadline >= self._deadline:
+                return
+            self._timer.cancel()
+        self._deadline = deadline
+        delay = max(0.05, (deadline - datetime.now(timezone.utc)).total_seconds())
+        self._timer = self.hass.loop.call_later(delay, self._on_due)
 
     def _on_due(self):
         self._timer = None
@@ -244,6 +290,7 @@ class CaptureEngine:
             return
         from types import SimpleNamespace
         now = datetime.now(timezone.utc)
+        remaining = BATCH
         for entity, result in self.results.items():
             previous = self.last.get(entity)
             if previous is None or result.get("status") not in ("included", "provisional"):
@@ -253,14 +300,21 @@ class CaptureEngine:
             if mode not in ("fixed", "combined"):
                 continue
             seconds = profile["seconds"] if profile else self.config["interval"]
-            if (now - previous["time"]).total_seconds() < seconds:
+            if now < self._retry.get(entity, previous["time"] + timedelta(seconds=seconds)):
                 continue
             state = self.hass.states.get(entity)
             if state is None:
+                self._retry.pop(entity, None)
                 self.last.pop(entity, None)
                 continue
             self.process(SimpleNamespace(time_fired=now, data={
                 "entity_id": entity, "old_state": state, "new_state": state}))
+            if self.last.get(entity) is previous:
+                # Retain the last valid baseline without spinning on invalid attributes.
+                self._retry[entity] = now + timedelta(seconds=seconds)
+            remaining -= 1
+            if not remaining:
+                break
         self._schedule()
 
     def process(self, event):
@@ -298,11 +352,14 @@ class CaptureEngine:
         stamp = datetime.fromisoformat(record["time"].replace("Z", "+00:00"))
         previous = self.last.get(entity)
         force_state = record["state"] in ("unknown", "unavailable")
-        attrs_hash = hashlib.sha256(json.dumps(record["attributes"], sort_keys=True, ensure_ascii=True,
+        elapsed = (stamp - previous["time"]).total_seconds() if previous else None
+        if previous and mode == "fixed" and not force_state and elapsed < seconds:
+            self.stats["deferred"] += 1
+            return None
+        attrs_hash = None if mode == "fixed" else hashlib.sha256(json.dumps(record["attributes"], sort_keys=True, ensure_ascii=True,
                                                 allow_nan=False, separators=(",", ":")).encode()).hexdigest()
         changed = (previous is None or record["state"] != previous["state"]
                    or attrs_hash != previous["attributes_hash"])
-        elapsed = (stamp - previous["time"]).total_seconds() if previous else None
         numeric_delta = (abs(record["value"] - previous["value"])
                          if previous and record["value"] is not None
                          and previous["value"] is not None else None)
@@ -330,6 +387,7 @@ class CaptureEngine:
         record["time_ns"] = _epoch_ns(stamp)
         record["group"] = result.get("group") or "@default"
         record["strategy"] = mode
+        self._retry.pop(entity, None)
         self.last[entity] = {"time": stamp, "state": record["state"],
                              "value": record["value"], "attributes_hash": attrs_hash}
         self.stats["simulated"] += 1
