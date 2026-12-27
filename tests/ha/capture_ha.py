@@ -9,6 +9,11 @@ from custom_components.ha_timeseries_storage.api import inventory
 from custom_components.ha_timeseries_storage.configuration import defaults
 
 
+@pytest.fixture(autouse=True)
+def mock_bluetooth_adapters():
+    """No Bluetooth integration here. The plugin patches a removed adapter API."""
+
+
 @pytest.mark.asyncio
 async def test_capture_lifecycle(hass, enable_custom_integrations, tmp_path):
     hass.config.config_dir = str(tmp_path)
