@@ -1,6 +1,7 @@
 """Admin-only metadata inventory and atomic local preferences."""
 import logging
 import asyncio
+from copy import deepcopy
 from .database import CheckError, probe
 from .capture import CaptureEngine
 from .configuration import evaluate
@@ -124,21 +125,32 @@ async def setup(hass):
     state["capture"] = capture
 
     refresh_task = None
+    refresh_pending = False
     def invalidate(event):
-        nonlocal refresh_task
+        nonlocal refresh_task, refresh_pending
         prefs.cache = None
+        refresh_pending = True
         if refresh_task is not None and not refresh_task.done():
             return
         async def refresh():
-            await asyncio.sleep(0)
-            fresh_rows, _ = inventory(hass)
-            current_known = prefs.data["known"]
-            current_known = ({key: set(values) for key, values in current_known.items()}
-                             if current_known is not None else None)
-            _, fresh_results = await asyncio.to_thread(
-                evaluate, prefs.data["config"], fresh_rows, current_known)
-            if (state.get("preferences") is prefs and state.get("capture") is capture):
-                capture.configure(prefs.data["config"], fresh_rows, current_known, fresh_results)
+            nonlocal refresh_pending
+            while refresh_pending:
+                refresh_pending = False
+                await asyncio.sleep(0)
+                fresh_rows, _ = inventory(hass)
+                revision = prefs.data["revision"]
+                config = deepcopy(prefs.data["config"])
+                known_snapshot = prefs.data["known"]
+                current_known = ({key: set(values) for key, values in known_snapshot.items()}
+                                 if known_snapshot is not None else None)
+                _, fresh_results = await asyncio.to_thread(
+                    evaluate, config, fresh_rows, current_known)
+                if state.get("preferences") is not prefs or state.get("capture") is not capture:
+                    return
+                if prefs.data["revision"] != revision:
+                    refresh_pending = True
+                    continue
+                capture.configure(config, fresh_rows, current_known, fresh_results)
         refresh_task = hass.async_create_task(refresh())
 
     from homeassistant.core import callback
