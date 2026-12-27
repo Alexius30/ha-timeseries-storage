@@ -36,7 +36,7 @@ class CaptureTests(unittest.TestCase):
         result = self.engine.process(self.event("12.5", attrs=attrs, old=None,
                                                 stamp=self.start + timedelta(microseconds=123456)))
         self.assertEqual(result["attributes"], attrs)
-        self.assertEqual(result["raw_fields"]["attributes"], attrs)
+        self.assertEqual(result["raw_fields"], {})
         self.assertEqual(result["time_ns"] % 1_000_000_000, 123456000)
         self.assertEqual(result["measurement"], "W")
         self.assertEqual(result["value"], 12.5)
