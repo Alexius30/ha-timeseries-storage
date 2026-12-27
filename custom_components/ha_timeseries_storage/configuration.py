@@ -24,7 +24,7 @@ def name(value):
     require(isinstance(value, str) and value.strip() == value and 0 < len(value) <= 255)
 
 
-def evaluate(config, rows, known):
+def prepare(config):
     """Apply the same checks to previews and saved settings."""
     config = migrate(config)
     require(isinstance(config, dict) and config.keys() == defaults().keys())
@@ -82,9 +82,24 @@ def evaluate(config, rows, known):
         seen.add(signature)
         index.setdefault(min(keys),[]).append((signature,i))
 
+    sources, targets = set(), set()
+    for plan in config["plans"]:
+        require(isinstance(plan, dict) and set(plan) == {"source", "target"})
+        source, target = plan["source"], plan["target"]
+        name(source)
+        name(target)
+        require(source != target and source not in sources | targets and target not in sources,
+                "Doppelte Quelle, Kette oder identisches Ziel.")
+        sources.add(source)
+        targets.add(target)
+    return config, groups, patterns, index, {key:i for i,key in enumerate(priority)}
+
+
+def evaluate(config, rows, known, *, prepared=None):
+    """Reuse validated rule indexes for live metadata changes."""
+    config, groups, patterns, index, ranks = prepared or prepare(config)
     inventory={key:set() for key in FIELDS}
     results={}
-    ranks={key:i for i,key in enumerate(priority)}
     rules=config["rules"]
     for row in rows:
         entity=row["entity"]
@@ -120,16 +135,6 @@ def evaluate(config, rows, known):
         elif winner is None and hits and status=="included":
             results[entity]["winner"] = hits[0]
 
-    sources, targets = set(), set()
-    for plan in config["plans"]:
-        require(isinstance(plan, dict) and set(plan) == {"source", "target"})
-        source, target = plan["source"], plan["target"]
-        name(source)
-        name(target)
-        require(source != target and source not in sources | targets and target not in sources,
-                "Doppelte Quelle, Kette oder identisches Ziel.")
-        sources.add(source)
-        targets.add(target)
     return inventory, results
 
 
