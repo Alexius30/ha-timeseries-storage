@@ -18,9 +18,9 @@ class TrialTests(IsolatedAsyncioTestCase):
 
     async def test_timeout_and_review_required(self):
         m = self.manager
-        state = await m.command("start")
+        state = await m.command("start", token=m.start_token)
         with self.assertRaises(RuntimeError):
-            await m.command("start")
+            await m.command("start", token=m.start_token)
         m.timer._run()
         await m.task
         self.assertIsNone(self.capture.on_sample)
@@ -36,13 +36,20 @@ class TrialTests(IsolatedAsyncioTestCase):
             await m.command("delete", state["run"], result["token"])
             self.store.async_remove.assert_awaited_once()
 
+    async def test_stop_invalidates_delayed_start(self):
+        token = self.manager.status()["token"]
+        self.manager.stop()
+        with self.assertRaisesRegex(RuntimeError, "stale_start"):
+            await self.manager.command("start", token=token)
+        self.connect.assert_not_awaited()
+
     async def test_stop_during_start(self):
         async def abort(*args):
             self.manager.stop()
             return self.conn
         self.connect.side_effect = abort
         with self.assertRaises(RuntimeError):
-            await self.manager.command("start")
+            await self.manager.command("start", token=self.manager.start_token)
         self.assertIsNone(self.capture.on_sample)
 
     async def test_restart_never_restarts(self):
@@ -50,11 +57,11 @@ class TrialTests(IsolatedAsyncioTestCase):
         await self.manager.restore()
         self.assertEqual(self.manager.meta["phase"], "interrupted")
         with self.assertRaises(RuntimeError):
-            await self.manager.command("start")
+            await self.manager.command("start", token=self.manager.start_token)
         self.connect.assert_not_awaited()
 
     async def test_overflow_fails_closed(self):
-        await self.manager.command("start")
+        await self.manager.command("start", token=self.manager.start_token)
         for _ in range(2*trial.MAX_ROWS+1):
             self.capture.on_sample({})
         await self.manager.task

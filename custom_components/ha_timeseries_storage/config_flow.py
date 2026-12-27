@@ -44,6 +44,10 @@ class StorageFlow(ConfigFlow, domain=DOMAIN):
             except Exception:
                 errors["base"] = "trial"
             else:
+                if manager and (manager.writer or manager.lock.locked() or manager.closed or
+                                (manager.meta and (not configured(settings) or
+                                 [settings["host"], settings["port"]] != manager.meta["target"]))):
+                    return self.async_abort(reason="trial_pending")
                 return self.async_update_reload_and_abort(entry, data=settings)
         data = user_input or entry.data
         return self.async_show_form(

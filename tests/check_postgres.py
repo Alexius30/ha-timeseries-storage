@@ -56,7 +56,7 @@ async def check_trial(admin):
             from unittest.mock import AsyncMock
             capture = SimpleNamespace(hass=True, on_sample=None)
             manager = live.TrialManager(capture, settings, AsyncMock())
-            status = await manager.command("start")
+            status = await manager.command("start", token=manager.start_token)
             capture.on_sample(row)
             async with asyncio.timeout(5):
                 while manager.writer and not manager.writer.confirmed:

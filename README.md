@@ -81,11 +81,11 @@ Messwertnamen, Attributlisten, Begründungen und Prüfhinweise bleiben im Entwur
 erhalten. Attribute sind keine Entitätsfilter. Muster gelten für die gesamte ID.
 Der eigene JSON-Export ersetzt beim Einlesen Profile, Kategorien, Filter,
 Standardintervall und Prioritäten im Entwurf. Er enthält persönliche Metadaten.
-Nur lokal aufbewahren. Noch keine Messwertaufzeichnung.
+Nur lokal aufbewahren. Der Export enthält keine Messpunkte.
 
 ## Ereigniserfassung ab 0.1.0b15
 
-Die zentrale Erfassungsengine verarbeitet HA-State-Changed-Ereignisse zunächst ausschließlich im Simulationsbetrieb.
+Die zentrale Erfassungsengine verarbeitet HA-State-Changed-Ereignisse standardmäßig im Simulationsbetrieb.
 Sie verwendet die vorhandene Filter- und Profilberechnung; ausgeschlossene und nicht freigegebene Entitäten
 werden vor der Attributverarbeitung verworfen. Die Ereignisdaten enthalten Zustand, vollständige Attribute,
 Einheit, UTC-Ereigniszeit und den daraus ohne künstliche Nanosekundenpräzision abgeleiteten Sortierwert.
@@ -94,7 +94,7 @@ werden erkannt.
 
 Die Profilstrategien werden zentral simuliert: festes Intervall (einschließlich regelmäßiger gleicher Werte),
 Zustandsänderung, Mindeständerung sowie Mindeständerung oder maximales Intervall. Der lokale Timer arbeitet
-nur für freigegebene Profile. Der Simulationszustand bleibt flüchtig im Arbeitsspeicher; es gibt keine SQLite-
+nur für freigegebene Profile. Der Simulationszustand bleibt flüchtig im Arbeitsspeicher; ohne aktivierten Schreibtest gibt es keine SQLite-
 oder PostgreSQL-Schreibzugriffe. Die Mengenprojektion weist zeitbasierte Messpunkte getrennt von
 ereignisabhängigen Entitäten aus. Eine Byte-Prognose wird ohne gemessene reale Datensatzgrößen bewusst nicht
 erfunden. Persistenter Puffer und Writer folgen erst in b16/b17.
@@ -158,7 +158,7 @@ Server. Der Test misst daher keine Kompression oder Schreibleistung der Hypertab
    Bereits abgeschickte Commits können bestätigt oder unbestätigt sein. Restliche Puffer
    werden verworfen. Ein Neustart setzt den Test niemals fort.
 5. „Test auswerten“ prüft den Datenbestand nach Lauf-ID. Sequenzlücken sind fehlende
-   Blocknummern innerhalb der Messpunktfolge, keine erwarteten Sensorintervalle.
+   Sequenznummern innerhalb der Messpunktfolge, keine erwarteten Sensorintervalle.
    Gleiche Entität und Zeit sind Hinweise auf mögliche Duplikate. Bei Neustart kann
    die Simulationssumme unbekannt sein. Die Test-ID bleibt im lokalen HA-Speicher.
    Nur nach Prüfung und gesonderter Bestätigung wird der angezeigte Lauf gelöscht.

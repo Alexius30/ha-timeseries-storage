@@ -90,6 +90,7 @@ class TrialManager:
         self.closed = False
         self.review = None
         self.generation = 0
+        self.start_token = uuid4().hex
 
     async def restore(self):
         self.meta = await self.store.async_load() or {}
@@ -97,7 +98,9 @@ class TrialManager:
             self.meta.update(phase="interrupted", simulated=None, confirmed=None)
 
     def status(self):
-        result = dict(self.meta, configured=configured(self.settings), busy=self.lock.locked())
+        result = dict(self.meta, configured=configured(self.settings), busy=self.lock.locked() or bool(self.task and not self.writer))
+        if not self.meta and result["configured"]:
+            result["token"] = self.start_token
         if self.writer:
             w = self.writer
             result.update(confirmed=w.confirmed, retries=w.retries, failures=w.failures,
@@ -108,6 +111,7 @@ class TrialManager:
 
     def stop(self, reason="manual"):
         self.generation += 1
+        self.start_token = uuid4().hex
         if not self.writer or self.meta.get("phase") != "running":
             return
         self.meta["phase"] = reason
@@ -132,6 +136,9 @@ class TrialManager:
                 raise RuntimeError("unavailable")
             async with self.lock:
                 if action == "start":
+                    if token != self.start_token:
+                        raise RuntimeError("stale_start")
+                    self.start_token = uuid4().hex
                     await self._start()
                 elif run and run == self.meta.get("run") and self.meta["target"] == self._target():
                     if action == "review":
