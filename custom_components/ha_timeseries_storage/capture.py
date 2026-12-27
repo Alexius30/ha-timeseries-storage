@@ -139,8 +139,9 @@ class CaptureEngine:
                     "entity_id": entity, "old_state": None, "new_state": state}))
 
     def handle_event(self, event):
-        self.process(event)
-        self._schedule()
+        record = self.process(event)
+        if record is not None and record["strategy"] in ("fixed", "combined"):
+            self._schedule()
 
     def _schedule(self):
         if self.hass is None:
