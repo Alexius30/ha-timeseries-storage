@@ -99,6 +99,7 @@ class CaptureEngine:
         self._pending = {}
         self._deadline = None
         self._retry = {}
+        self._due_handle = None
         self.stats = {"events": 0, "eligible": 0, "simulated": 0,
                       "filtered": 0, "deferred": 0, "ignored": 0, "invalid": 0}
 
@@ -173,6 +174,9 @@ class CaptureEngine:
         if self._seed_handle is not None:
             self._seed_handle.cancel()
             self._seed_handle = None
+        if self._due_handle is not None:
+            self._due_handle.cancel()
+            self._due_handle = None
         self._pending.clear()
         self._deadline = None
         if self._timer is not None:
@@ -257,6 +261,8 @@ class CaptureEngine:
     def _schedule(self):
         if self.hass is None:
             return
+        if self._due_handle is not None:
+            return
         if self._timer is not None:
             self._timer.cancel()
             self._timer = None
@@ -276,6 +282,8 @@ class CaptureEngine:
 
     def _arm(self, deadline):
         # A postponed deadline can safely wake early. Recheck it when the timer fires.
+        if self._due_handle is not None:
+            return
         if self._timer is not None:
             if deadline >= self._deadline:
                 return
@@ -288,10 +296,20 @@ class CaptureEngine:
         self._timer = None
         if self.hass is None:
             return
+        self._due_batch(iter(self.results))
+
+    def _due_batch(self, entities):
         from types import SimpleNamespace
+        self._due_handle = None
         now = datetime.now(timezone.utc)
-        remaining = BATCH
-        for entity, result in self.results.items():
+        for _ in range(BATCH):
+            entity = next(entities, None)
+            if entity is None:
+                self._schedule()
+                return
+            result = self.results.get(entity)
+            if result is None:
+                continue
             previous = self.last.get(entity)
             if previous is None or result.get("status") not in ("included", "provisional"):
                 continue
@@ -312,10 +330,7 @@ class CaptureEngine:
             if self.last.get(entity) is previous:
                 # Retain the last valid baseline without spinning on invalid attributes.
                 self._retry[entity] = now + timedelta(seconds=seconds)
-            remaining -= 1
-            if not remaining:
-                break
-        self._schedule()
+        self._due_handle = self.hass.loop.call_soon(self._due_batch, entities)
 
     def process(self, event):
         """Return a simulated measurement or None. No queue or database is touched."""
