@@ -2,6 +2,8 @@
 import logging
 import asyncio
 from .database import CheckError, probe
+from .capture import CaptureEngine
+from .configuration import evaluate
 
 import voluptuous as vol
 from homeassistant.components import websocket_api
@@ -52,6 +54,11 @@ async def configuration(hass, connection, msg):
         return
     try:
         result = await prefs.request(lambda: inventory(hass), msg)
+        if msg["action"] == "save":
+            capture = hass.data[DOMAIN].get("capture")
+            if capture is not None:
+                capture.configure(result["config"], list(capture.rows.values()),
+                                  result.get("known"), result.get("results"))
     except ValueError as exc:
         prefs.log("warning", "config.invalid", str(exc))
         connection.send_error(msg["id"], "invalid_config", str(exc))
@@ -103,11 +110,41 @@ async def setup(hass):
         prefs.log("fatal", "startup.failed", "Start abgebrochen, gespeicherte Einstellungen unverändert")
         raise
     state["preferences"] = prefs
+    rows, _ = inventory(hass)
+    known = prefs.data["known"]
+    known = {key: set(values) for key, values in known.items()} if known is not None else None
+    _, results = await asyncio.to_thread(evaluate, prefs.data["config"], rows, known) if len(rows) > 500 else evaluate(
+        prefs.data["config"], rows, known)
+    capture = CaptureEngine()
+    capture.configure(prefs.data["config"], rows, known, results)
+    capture.start(hass)
+    state["capture"] = capture
+
+    refresh_task = None
     def invalidate(event):
+        nonlocal refresh_task
         prefs.cache = None
+        if refresh_task is not None and not refresh_task.done():
+            return
+        async def refresh():
+            await asyncio.sleep(0)
+            fresh_rows, _ = inventory(hass)
+            current_known = prefs.data["known"]
+            current_known = ({key: set(values) for key, values in current_known.items()}
+                             if current_known is not None else None)
+            _, fresh_results = await asyncio.to_thread(
+                evaluate, prefs.data["config"], fresh_rows, current_known)
+            if (state.get("preferences") is prefs and state.get("capture") is capture):
+                capture.configure(prefs.data["config"], fresh_rows, current_known, fresh_results)
+        refresh_task = hass.async_create_task(refresh())
+
     from homeassistant.core import callback
     invalidate = callback(invalidate)
-    state["listeners"] = [hass.bus.async_listen(event, invalidate) for event in
+    def stop_refresh():
+        if refresh_task is not None:
+            refresh_task.cancel()
+    state["listeners"] = [capture.stop, stop_refresh] + [
+        hass.bus.async_listen(event, invalidate) for event in
         ("entity_registry_updated","device_registry_updated","area_registry_updated","label_registry_updated")]
     prefs.forward("startup.failed", "fatal", resolved=True)
     prefs.log("info", "storage.started", "Timeseries gestartet")
