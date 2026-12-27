@@ -94,17 +94,27 @@ class CaptureEngine:
         # Reconfiguration must not carry sampling history across changed rules.
         self.last.clear()
         if self.hass is not None:
+            self._sync_listener()
             self._seed()
             self._schedule()
 
     def start(self, hass):
-        """Subscribe once and seed the simulation from HA's current state cache."""
+        """Subscribe only while at least one entity is eligible for simulation."""
         if self.hass is not None:
             return
         self.hass = hass
-        self._unsubscribe = hass.bus.async_listen("state_changed", self.handle_event)
+        self._sync_listener()
         self._seed()
         self._schedule()
+
+    def _sync_listener(self):
+        eligible = any(result.get("status") in ("included", "provisional")
+                       for result in self.results.values())
+        if eligible and self._unsubscribe is None:
+            self._unsubscribe = self.hass.bus.async_listen("state_changed", self.handle_event)
+        elif not eligible and self._unsubscribe is not None:
+            self._unsubscribe()
+            self._unsubscribe = None
 
     def stop(self):
         if self._timer is not None:
