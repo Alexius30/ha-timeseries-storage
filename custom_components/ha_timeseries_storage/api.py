@@ -106,7 +106,7 @@ async def setup(hass):
     try:
         saved = await prefs.store.async_load()
         if saved is not None:
-            from .configuration import migrate, evaluate
+            from .configuration import migrate
             saved["config"] = migrate(saved["config"])
             evaluate(saved["config"], [], None)
             prefs.data = saved
