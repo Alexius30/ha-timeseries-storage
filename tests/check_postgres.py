@@ -1,8 +1,59 @@
 """Run only against the disposable GitHub Actions service."""
 import asyncio
 import os
+from datetime import datetime, timezone
+from custom_components.ha_timeseries_storage.persistence import Trial, prepare_batch
 import asyncpg
 from custom_components.ha_timeseries_storage.database import probe, CheckError
+
+
+async def check_trial(admin):
+    # Disposable service only. Neither role nor schema exists in the HA integration.
+    await admin.execute("CREATE DATABASE timeseries_trial")
+    await admin.execute("CREATE ROLE trial_writer LOGIN PASSWORD 'ci-trial'")
+    async def connect(user="trial_writer", password="ci-trial"):
+        return await asyncpg.connect(host="127.0.0.1", database="timeseries_trial",
+                                     user=user, password=password, ssl=False)
+    owner = await connect("postgres", "ci-test")
+    try:
+        await owner.execute("""
+            CREATE SCHEMA trial;
+            CREATE TABLE trial.samples(
+                run_id uuid NOT NULL, seq bigint NOT NULL, sampled_at timestamptz NOT NULL,
+                time_ns bigint NOT NULL, entity_id text NOT NULL, payload jsonb NOT NULL,
+                PRIMARY KEY(run_id, seq));
+            GRANT USAGE ON SCHEMA trial TO trial_writer;
+            GRANT SELECT, INSERT ON trial.samples TO trial_writer;
+        """)
+        row = dict(time=datetime(2026,1,1,tzinfo=timezone.utc), time_ns=1767225600000000000,
+                   entity_id="sensor.test", state="0", measurement="°C", value=0.0,
+                   attributes={"label":"Öl"}, raw_fields={})
+        batch = prepare_batch(0, [row, dict(row, state="unknown", value=None)])
+        trial = Trial(connect, 60)
+        # Reproduce a committed batch whose acknowledgement never arrived.
+        await owner.execute("INSERT INTO trial.samples VALUES ($1,0,$2,$3,$4,$5::jsonb)",
+                            trial.run_id, *batch.rows[0])
+        await trial.write(batch)
+        assert trial.confirmed == 2
+        assert await owner.fetchval("SELECT payload->'attributes'->>'label' FROM trial.samples LIMIT 1") == "Öl"
+        other = Trial(connect, 60)
+        await other.write(batch)
+        await owner.execute("INSERT INTO trial.samples VALUES ($1,3,$2,$3,$4,$5::jsonb)",
+                            trial.run_id, *batch.rows[0])
+        try:
+            await trial.write(prepare_batch(2, [row, dict(row, state="different")]))
+        except RuntimeError as err:
+            assert str(err) == "batch_conflict"
+        else:
+            raise AssertionError("conflict accepted")
+        assert trial.stopped and trial.confirmed == 2
+        assert not await owner.fetchval("SELECT EXISTS(SELECT FROM trial.samples WHERE seq=2)")
+        assert not await owner.fetchval("SELECT has_table_privilege('trial_writer','trial.samples','DELETE')")
+        assert await owner.execute("DELETE FROM trial.samples WHERE run_id=$1", trial.run_id) == "DELETE 3"
+        assert await owner.fetchval("SELECT count(*) FROM trial.samples WHERE run_id=$1", other.run_id) == 2
+        assert await owner.fetchval("SELECT count(*) FROM trial.samples") == 2
+    finally:
+        await owner.close()
 
 
 async def main():
@@ -28,7 +79,8 @@ async def main():
         """)
         settings = dict(host="127.0.0.1", port=5432, ssl="disable", password="ci-reader")
         result = await probe(settings)
-        assert result["tls"] is False
+        assert result["tls"] is False and result["time_index"]
+        await check_trial(admin)
         rows = result["samples"]
         assert [r["value"] for r in rows] == list(range(12,2,-1))
         await admin.execute("GRANT UPDATE(value) ON public.measurements TO timeseries_storage")

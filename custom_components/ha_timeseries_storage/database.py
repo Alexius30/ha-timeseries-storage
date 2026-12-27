@@ -41,7 +41,16 @@ SELECT table_name, column_name, udt_name FROM information_schema.columns
 WHERE table_schema='public' AND table_name IN ('entities','measurements')
 """
 HYPER = """
-SELECT num_chunks, compression_enabled FROM timescaledb_information.hypertables
+SELECT num_chunks, compression_enabled,
+       EXISTS (
+           SELECT FROM pg_index i JOIN pg_attribute a
+             ON a.attrelid=i.indrelid AND a.attnum=i.indkey[0]
+           JOIN pg_class c ON c.oid=i.indexrelid
+           JOIN pg_am am ON am.oid=c.relam
+           WHERE i.indrelid='public.measurements'::regclass AND a.attname='time'
+             AND i.indisvalid AND i.indisready AND i.indpred IS NULL AND am.amname='btree'
+       ) AS time_index
+FROM timescaledb_information.hypertables
 WHERE hypertable_schema='public' AND hypertable_name='measurements'
 """
 SAMPLE = """
@@ -76,6 +85,7 @@ async def inspect_history(conn):
                                 time_ns=str(ns), measurement=unit, state=state,
                                 value=value if value is None or math.isfinite(value) else str(value)))
         return dict(tls=info["tls"], postgres=info["postgres"], timescale=info["timescale"],
+                    time_index=hyper["time_index"],
                     chunks=hyper["num_chunks"], compression=hyper["compression_enabled"],
                     samples=samples)
 
