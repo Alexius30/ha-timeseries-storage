@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+import asyncio
 import unittest
 
 from custom_components.ha_timeseries_storage.capture import CaptureEngine
@@ -87,6 +88,46 @@ class CaptureTests(unittest.TestCase):
             "unit_of_measurement": "W", "invalid": float("nan")}))
         self.assertIsNone(result)
         self.assertEqual(self.engine.snapshot()["invalid"], 1)
+
+    def test_projection_separates_time_and_event_driven_profiles(self):
+        self.config["groups"][0].update(mode="fixed", seconds=60)
+        self.engine.configure(self.config, [self.row])
+        projection = self.engine.snapshot()["projection"]
+        self.assertEqual(projection["time_based_points_per_day"], 1440)
+        self.assertEqual(projection["time_based_points_30d"], 43200)
+        self.assertEqual(projection["estimated_bytes"], None)
+
+    def test_fixed_profile_schedules_regular_same_value_samples(self):
+        class Bus:
+            def async_listen(self, event_type, callback):
+                self.event_type, self.callback = event_type, callback
+                return lambda: setattr(self, "stopped", True)
+
+        class States:
+            def get(self, entity):
+                return SimpleNamespace(entity_id=entity, state="10",
+                                       attributes={"unit_of_measurement": "W"})
+
+        class Hass:
+            def __init__(self):
+                self.loop = asyncio.get_running_loop()
+                self.bus = Bus()
+                self.states = States()
+
+        async def run():
+            self.config["groups"][0].update(mode="fixed", seconds=1)
+            self.engine.configure(self.config, [self.row])
+            hass = Hass()
+            self.engine.start(hass)
+            self.assertEqual(hass.bus.event_type, "state_changed")
+            self.assertEqual(self.engine.snapshot()["simulated"], 1)
+            await asyncio.sleep(1.15)
+            self.assertGreaterEqual(self.engine.snapshot()["simulated"], 2)
+            self.engine.stop()
+            self.assertTrue(hass.bus.stopped)
+            self.assertIsNone(self.engine.hass)
+
+        asyncio.run(run())
 
 
 if __name__ == "__main__":
