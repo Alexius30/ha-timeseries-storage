@@ -1,4 +1,4 @@
-import {configure as openStorage} from "/ha-ui-core-alexius30/storage.mjs";
+const {configure: openStorage} = await import("/ha-ui-core-alexius30/storage.mjs"+new URL(import.meta.url).search);
 export function configure(host,ui){
   const fields = {
     entity: "Entitäten",
@@ -42,7 +42,7 @@ export function configure(host,ui){
           unsafe:"Prüfung abgebrochen. Rollenmitgliedschaft oder zu hohe Rechte.",
           permission:"Leserechte fehlen.",auth:"Anmeldung fehlgeschlagen.",
           schema:"Tabellen und Spaltentypen prüfen.",timeout:"Zeitlimit erreicht.",
-          busy:"Prüfung derzeit nicht möglich.",hypertable:"Hypertable fehlt.",
+          unavailable:"Integration neu geladen. Ansicht aktualisieren.",busy:"Prüfung derzeit nicht möglich.",hypertable:"Hypertable fehlt.",
           extension:"TimescaleDB fehlt.",identity:"Datenbank oder Rolle prüfen."
         }));
         throw Error(messages.get(error?.code) || "Leseprüfung fehlgeschlagen.");

@@ -27,7 +27,9 @@ async def main():
             GRANT SELECT ON public.entities,public.measurements TO timeseries_storage;
         """)
         settings = dict(host="127.0.0.1", port=5432, ssl="disable", password="ci-reader")
-        rows = (await probe(settings))["samples"]
+        result = await probe(settings)
+        assert result["tls"] is False
+        rows = result["samples"]
         assert [r["value"] for r in rows] == list(range(12,2,-1))
         await admin.execute("GRANT UPDATE(value) ON public.measurements TO timeseries_storage")
         try:

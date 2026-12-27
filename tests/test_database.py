@@ -10,7 +10,7 @@ class ReaderTests(IsolatedAsyncioTestCase):
     def setUp(self):
         self.conn = MagicMock()
         self.info = dict(db="ha_history", login="timeseries_storage", readonly="on",
-                         unsafe=False, timescale="2.31", postgres="18")
+                         tls=True, unsafe=False, timescale="2.31", postgres="18")
         self.hyper = dict(num_chunks=135, compression_enabled=True)
         self.columns = [(t, k, v) for t, fields in db.COLUMNS.items() for k, v in fields.items()]
         self.conn.fetchrow = AsyncMock(side_effect=lambda sql: self.info if sql == db.CHECK else self.hyper)
@@ -19,6 +19,7 @@ class ReaderTests(IsolatedAsyncioTestCase):
 
     async def test_sample(self):
         result = await db.inspect_history(self.conn)
+        self.assertIs(result["tls"], True)
         self.conn.transaction.assert_called_once_with(readonly=True)
         self.assertEqual(result["samples"][0]["time_ns"], "1798038087796865001")
         self.assertEqual(result["samples"][0]["value"], 0)
@@ -44,6 +45,10 @@ class ReaderTests(IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(db.CheckError, "hypertable"):
             await db.inspect_history(self.conn)
 
+    async def test_empty_history(self):
+        self.samples.clear()
+        self.assertEqual((await db.inspect_history(self.conn))["samples"], [])
+
     async def test_disabled(self):
         with self.assertRaisesRegex(db.CheckError, "disabled"):
             await db.probe({})
@@ -63,3 +68,8 @@ class ReaderTests(IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(db.CheckError, "^"+code+"$"):
                     await db.probe(settings)
             self.assertEqual(driver.connect.await_count, 4)
+            driver.connect.side_effect = None
+            self.conn.fetchrow.side_effect = TimeoutError("secret")
+            with self.assertRaisesRegex(db.CheckError, "^timeout$"):
+                await db.probe(settings)
+            self.assertEqual(self.conn.terminate.call_count, 2)

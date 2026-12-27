@@ -1,5 +1,6 @@
 """Run with Playwright and local Chromium from the repository root."""
 from pathlib import Path
+import re
 from playwright.sync_api import sync_playwright
 
 from os import environ
@@ -17,7 +18,7 @@ with sync_playwright() as pw:
     page.route("**/*",lambda r:r.abort())
     for directory,prefix in [(core,"ha-ui-core-alexius30"),(www,"ha-timeseries-storage-preview")]:
         for file in directory.glob("*"):
-            page.route("http://localhost/"+prefix+"/"+file.name,lambda r,request,f=file:r.fulfill(path=f))
+            page.route(re.compile(re.escape("http://localhost/"+prefix+"/"+file.name)+r"(?:\?.*)?$"),lambda r,request,f=file:r.fulfill(path=f))
     page.goto("http://localhost/ha-ui-core-alexius30/index.html")
     page.get_by_role("button",name="Speicher",exact=True).click()
     assert "Datenbankspeicher" in page.locator(".bar").inner_text()
@@ -77,12 +78,12 @@ with sync_playwright() as pw:
     sys.path.insert(0,str(Path.cwd()))
     from custom_components.ha_timeseries_storage.configuration import defaults, evaluate, snapshot
     rows=[dict(entity="sensor.grid",name="Netzleistung",unit="W",device="goe",integration="mqtt",labels=["energy"])]
-    state=dict(config=defaults(),revision=0,known=None,version="0.1.0b9",events=[],
+    state=dict(history_configured=False,config=defaults(),revision=0,known=None,version="0.1.0b9",events=[],
                names={"device":{"goe":"Wallbox"},"label":{"energy":"Energie"}})
     def call(msg):
         if msg["type"]=="ha_timeseries_storage/history_probe":
             assert len(msg)==1
-            return dict(postgres="18.6",timescale="2.31.0",chunks=135,compression=True,
+            return dict(tls=False,postgres="18.6",timescale="2.31.0",chunks=135,compression=True,
                         samples=[dict(entity="sensor.test",time="2026-12-23T15:00:00Z",
                                       value=0,measurement="W",state=None)])
         if msg["type"]=="ha_ui_core_alexius30/logs":
@@ -97,8 +98,10 @@ with sync_playwright() as pw:
     page.expose_function("testRequest",call)
     page.unroute("**/v1.js")
     panel_url="http://localhost/alexius30-timeseries"
+    # A cached pre-probe module must never be loaded by the HA panel.
+    page.route("http://localhost/ha-ui-core-alexius30/storage.mjs",lambda r:r.abort())
     page.route(panel_url,lambda r:r.fulfill(content_type="text/html",body=html.replace(
-        "./preview.js","/ha-timeseries-storage-preview/preview.js")))
+        "./preview.js","/ha-timeseries-storage-preview/preview.js?v=13&core=12")))
     page.goto(panel_url)
     page.evaluate("document.querySelector('ha-storage-preview').hass={callWS:window.testRequest}")
     def click(name):
@@ -114,8 +117,24 @@ with sync_playwright() as pw:
     assert not page.get_by_text("Kombinierte Filter · 0").count()
     assert not page.get_by_role("alert").count()
     click("Datenverwaltung")
+    assert page.get_by_role("button",name="Lesetest starten").is_disabled()
+    state["history_configured"]=True
+    click("Aktualisieren")
+    visible("Lesezugriff eingerichtet · Verbindung bei Bedarf prüfen")
+    page.evaluate("""document.querySelector('ha-storage-preview').hass={callWS:msg=>
+        msg.type.endsWith('/history_probe')?Promise.reject({code:'timeout'}):window.testRequest(msg)}""")
+    click("Lesetest starten")
+    page.get_by_text("Zeitlimit erreicht.").first.wait_for()
+    page.evaluate("document.querySelector('ha-storage-preview').hass={callWS:window.testRequest}")
     click("Lesetest starten")
     visible("0 · W")
+    page.get_by_text("Verbindung unverschlüsselt").first.wait_for()
+    page.reload()
+    page.evaluate("document.querySelector('ha-storage-preview').hass={callWS:window.testRequest}")
+    page.locator("main.page > #view .metric.card").first.wait_for()
+    click("Datenverwaltung")
+    visible("Lesezugriff eingerichtet · Verbindung bei Bedarf prüfen")
+    assert not page.get_by_text("0 · W",exact=True).count()
     fits()
     click("Übersicht")
     click("Erstbestand bestätigen")

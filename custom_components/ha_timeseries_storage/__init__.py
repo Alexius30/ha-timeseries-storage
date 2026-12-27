@@ -10,6 +10,12 @@ STATIC = "/ha-timeseries-storage-preview"
 async def async_setup_entry(hass, entry):
     from homeassistant.components import frontend
     from homeassistant.components.http import StaticPathConfig
+    from homeassistant.loader import IntegrationNotFound, async_get_integration
+
+    try:
+        core = (await async_get_integration(hass, "ha_ui_core_alexius30")).version
+    except IntegrationNotFound:
+        core = "missing"
 
     if DOMAIN not in hass.data:
         await hass.http.async_register_static_paths([
@@ -26,7 +32,7 @@ async def async_setup_entry(hass, entry):
         require_admin=True,
         config={"_panel_custom": {
             "name": "ha-storage-preview", "embed_iframe": False,
-            "trust_external": False, "module_url": f"{STATIC}/preview.js?v={version}",
+            "trust_external": False, "module_url": f"{STATIC}/preview.js?v={version}&core={core}",
             "handle_safe_area": False,
         }},
     )
