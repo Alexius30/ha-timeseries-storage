@@ -55,7 +55,7 @@ async def configuration(hass, connection, msg):
         return
     try:
         result = await prefs.request(lambda: inventory(hass), msg)
-        if msg["action"] == "save":
+        if msg["action"] in ("read", "save"):
             capture = hass.data[DOMAIN].get("capture")
             if capture is not None:
                 capture.configure(result["config"], result.get("rows", list(capture.rows.values())),
