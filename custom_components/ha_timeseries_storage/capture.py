@@ -85,6 +85,7 @@ class CaptureEngine:
         self.rows = {}
         self.results = {}
         self.profiles = {}
+        self.known = None
         self.last = {}
         self.hass = None
         self._unsubscribe = None
@@ -106,7 +107,10 @@ class CaptureEngine:
         previous_results, previous_profiles, previous_config = self.results, self.profiles, self.config
         self.config = deepcopy(config)
         self.rows = {row["entity"]: row for row in rows}
-        self.results = results if results is not None else evaluate(config, rows, known)[1]
+        self.known = ({key: set(values) for key, values in known.items()}
+                      if known is not None else None)
+        self.results = results if results is not None else evaluate(
+            self.config, list(self.rows.values()), self.known)[1]
         self.profiles = {item["id"]: item for item in self.config["groups"]}
         changed = set()
         for entity in set(previous_results) | set(self.results):
@@ -163,10 +167,42 @@ class CaptureEngine:
                 self.process(SimpleNamespace(time_fired=now, data={
                     "entity_id": entity, "old_state": None, "new_state": state}))
 
+    def _refresh_metadata(self, event):
+        data = getattr(event, "data", {})
+        entity = data.get("entity_id") if isinstance(data, dict) else None
+        state = data.get("new_state") if isinstance(data, dict) else None
+        row = self.rows.get(entity)
+        if row is None or state is None:
+            return False
+        attrs = state.attributes
+        unit = attrs.get("unit_of_measurement")
+        updates = {
+            "unit": unit.strip() if isinstance(unit, str) and unit.strip() else None,
+            "device_class": attrs.get("device_class"),
+            "state_class": attrs.get("state_class"),
+            "name": state.name,
+        }
+        changed_fields = {key for key, value in updates.items() if row.get(key) != value}
+        if not changed_fields:
+            return False
+        updated = {**row, **updates}
+        self.rows[entity] = updated
+        if changed_fields & {"unit", "device_class", "state_class"}:
+            previous = self.results.get(entity)
+            _, result = evaluate(self.config, [updated], self.known)
+            current = result[entity]
+            if self._policy(previous, self.profiles, self.config) != self._policy(
+                    current, self.profiles, self.config):
+                self.last.pop(entity, None)
+            self.results[entity] = current
+        return True
+
     def handle_event(self, event):
+        metadata_changed = self._refresh_metadata(event)
         record = self.process(event)
-        if record is not None and record["strategy"] in ("fixed", "combined"):
+        if metadata_changed or (record is not None and record["strategy"] in ("fixed", "combined")):
             self._schedule()
+        return record
 
     def _schedule(self):
         if self.hass is None:
