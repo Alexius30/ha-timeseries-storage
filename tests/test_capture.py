@@ -89,15 +89,42 @@ class CaptureTests(unittest.TestCase):
         self.assertIsNone(result)
         self.assertEqual(self.engine.snapshot()["invalid"], 1)
 
-    def test_live_unit_change_rechecks_the_existing_filter(self):
+    def test_live_unit_change_can_activate_a_metadata_filter(self):
         config = {**self.config, "rules": [
             dict(field="unit", value="W", action="include", group="profile")]}
-        self.engine.configure(config, [self.row])
-        event = self.event("10", attrs={"unit_of_measurement": "kW"}, old="10")
-        self.assertIsNone(self.engine.handle_event(event))
-        self.assertEqual(self.engine.rows["sensor.power"]["unit"], "kW")
-        self.assertEqual(self.engine.results["sensor.power"]["status"], "unselected")
-        self.assertEqual(self.engine.snapshot()["filtered"], 1)
+        self.engine.configure(config, [{**self.row, "unit": "kW"}])
+
+        class Bus:
+            def async_listen(self, event_type, callback):
+                self.event_type, self.callback = event_type, callback
+                return lambda: setattr(self, "stopped", True)
+
+        class States:
+            def get(self, entity):
+                return SimpleNamespace(entity_id=entity, state="10", name="Power",
+                                       attributes={"unit_of_measurement": "kW"})
+
+        class Hass:
+            def __init__(self):
+                self.loop = asyncio.get_running_loop()
+                self.bus = Bus()
+                self.states = States()
+
+        async def run():
+            hass = Hass()
+            self.engine.start(hass)
+            self.assertEqual(hass.bus.event_type, "state_changed")
+            event = self.event("10", attrs={"unit_of_measurement": "W"},
+                               old="10", old_attrs={"unit_of_measurement": "kW"})
+            result = self.engine.handle_event(event)
+            self.assertIsNotNone(result)
+            self.assertEqual(self.engine.rows["sensor.power"]["unit"], "W")
+            self.assertEqual(self.engine.results["sensor.power"]["status"], "included")
+            self.assertEqual(self.engine.snapshot()["simulated"], 1)
+            self.engine.stop()
+            self.assertTrue(hass.bus.stopped)
+
+        asyncio.run(run())
 
     def test_removed_state_is_ignored_not_stored(self):
         event = self.event("10", old=None)
