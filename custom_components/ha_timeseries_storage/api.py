@@ -2,7 +2,7 @@
 import logging
 from time import perf_counter
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
-from homeassistant.core import callback
+from homeassistant.core import CoreState, callback
 import asyncio
 from .database import CheckError, probe
 from .capture import CaptureEngine, BATCH
@@ -146,6 +146,7 @@ async def setup(hass):
         _LOGGER.debug("Capture entities=%d inventory=%.1f ms filters=%.1f ms setup=%.1f ms",
                       len(rows), (collected-started)*1000, (evaluated-collected)*1000,
                       (perf_counter()-evaluated)*1000)
+
     @callback
     def invalidate(event):
         nonlocal refresh_task, refresh_pending
@@ -186,7 +187,7 @@ async def setup(hass):
         state.pop("capture", None)
         state.pop("preferences", None)
         raise
-    if hass.is_running:
+    if hass.state is CoreState.running:
         ready = True
         if refresh_pending:
             invalidate(None)
