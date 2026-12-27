@@ -48,9 +48,14 @@ async def test_capture_lifecycle(hass, tmp_path):
         config["rules"] = [dict(field="unit", value="W", action="include", group="power")]
         engine.configure(config, inventory(hass)[0])
         assert entity not in engine.last
+        initial = engine.snapshot()
+        assert initial["listening"]
         for value in (1000, 1100):
             await publish(value, "W")
             assert engine.last[entity]["value"] == value
+        live = engine.snapshot()
+        assert live["live_events"] >= initial["live_events"] + 2
+        assert live["last_live"] and live["last_sample"]
         await publish(2, "kW")
         assert entity not in engine.last
         await publish(2000, "W")
@@ -86,6 +91,8 @@ async def test_large_startup(hass, tmp_path):
         started = perf_counter()
         engine.start(hass)
         assert len(engine.last) == BATCH
+        assert engine.snapshot()["pending"] == len(ids) - BATCH
+        assert engine.snapshot()["live_events"] == 0
         pending = next(iter(engine._pending))
         hass.states.async_set(pending, "2")
         await hass.async_block_till_done()

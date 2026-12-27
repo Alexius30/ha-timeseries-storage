@@ -98,12 +98,27 @@ async def ui_failure(hass, connection, msg):
     connection.send_result(msg["id"])
 
 
+@websocket_api.websocket_command({vol.Required("type"): DOMAIN + "/capture_status"})
+@callback
+def capture_status(hass, connection, msg):
+    """Read counters without refreshing inventory or changing sampling policy."""
+    if not connection.user.is_admin:
+        connection.send_error(msg["id"], "unauthorized", "Administratorrechte erforderlich.")
+        return
+    capture = hass.data.get(DOMAIN, {}).get("capture")
+    if capture is None or capture.hass is None:
+        connection.send_error(msg["id"], "unavailable", "Erfassung nicht verfügbar.")
+        return
+    connection.send_result(msg["id"], capture.snapshot())
+
+
 async def setup(hass):
     state = hass.data[DOMAIN]
     if not state.get("registered"):
         websocket_api.async_register_command(hass, configuration)
         websocket_api.async_register_command(hass, ui_failure)
         websocket_api.async_register_command(hass, history_probe)
+        websocket_api.async_register_command(hass, capture_status)
         state["registered"] = True
     version = str((await async_get_integration(hass, DOMAIN)).version)
     prefs = Preferences(Store(hass, 1, DOMAIN + ".preferences"), version,
