@@ -114,3 +114,25 @@ async def test_large_startup(hass, tmp_path):
     await asyncio.sleep(0)
     assert engine.snapshot() == before
     assert not engine._pending and engine._timer is None
+
+
+@pytest.mark.asyncio
+async def test_registry_burst_waits_for_start(hass, tmp_path):
+    from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+    from custom_components.ha_timeseries_storage import api
+
+    hass.config.config_dir = str(tmp_path)
+    entry = MockConfigEntry(domain=DOMAIN, data={})
+    entry.add_to_hass(hass)
+    with patch.object(api, "_rows", wraps=api._rows) as rows:
+        with patch.object(api, "CoreState") as states:
+            states.running = object()
+            assert await hass.config_entries.async_setup(entry.entry_id)
+            for _ in range(100):
+                hass.bus.async_fire("area_registry_updated", {"action": "update", "area_id": "test"})
+            await hass.async_block_till_done()
+            assert rows.call_count == 1
+        hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+        await hass.async_block_till_done()
+        assert rows.call_count == 2
+        assert await hass.config_entries.async_unload(entry.entry_id)
