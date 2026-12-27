@@ -1,6 +1,6 @@
 """Dry-run HA event capture. This module never persists measurement data."""
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import math
@@ -148,7 +148,7 @@ class CaptureEngine:
             mode = profile["mode"] if profile else "fixed"
             if mode in ("fixed", "combined"):
                 seconds = profile["seconds"] if profile else self.config["interval"]
-                due.append(previous["time"] + __import__("datetime").timedelta(seconds=seconds))
+                due.append(previous["time"] + timedelta(seconds=seconds))
         if due:
             delay = max(0.05, (min(due) - now).total_seconds())
             self._timer = self.hass.loop.call_later(delay, self._on_due)
@@ -181,6 +181,12 @@ class CaptureEngine:
     def process(self, event):
         """Return a simulated measurement or None. No queue or database is touched."""
         self.stats["events"] += 1
+        data = getattr(event, "data", None)
+        entity = data.get("entity_id") if isinstance(data, dict) else None
+        result = self.results.get(entity)
+        if not result or result["status"] not in ("included", "provisional"):
+            self.stats["filtered"] += 1
+            return None
         try:
             record = normalize_event(event)
         except CaptureError:
@@ -188,11 +194,6 @@ class CaptureEngine:
             return None
         if record is None:
             self.stats["invalid"] += 1
-            return None
-        entity = record["entity_id"]
-        result = self.results.get(entity)
-        if not result or result["status"] not in ("included", "provisional"):
-            self.stats["filtered"] += 1
             return None
         self.stats["eligible"] += 1
         profile = self.profiles.get(result.get("group"))
@@ -241,6 +242,22 @@ class CaptureEngine:
         return record
 
     def snapshot(self):
+        points_per_day = 0.0
+        event_driven = 0
+        for entity, result in self.results.items():
+            if result["status"] not in ("included", "provisional"):
+                continue
+            profile = self.profiles.get(result.get("group"))
+            mode = profile["mode"] if profile else "fixed"
+            if mode in ("fixed", "combined"):
+                seconds = profile["seconds"] if profile else self.config["interval"]
+                points_per_day += 86400 / seconds
+            else:
+                event_driven += 1
         return {**self.stats, "entities": len(self.rows),
                 "eligible_entities": sum(r["status"] in ("included", "provisional")
-                                         for r in self.results.values())}
+                                         for r in self.results.values()),
+                "projection": {"time_based_points_per_day": round(points_per_day, 2),
+                               "time_based_points_30d": round(points_per_day * 30),
+                               "event_driven_entities": event_driven,
+                               "estimated_bytes": None}}
