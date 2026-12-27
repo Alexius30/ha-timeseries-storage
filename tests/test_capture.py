@@ -1,0 +1,93 @@
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+import unittest
+
+from custom_components.ha_timeseries_storage.capture import CaptureEngine
+from custom_components.ha_timeseries_storage.configuration import defaults
+
+
+class CaptureTests(unittest.TestCase):
+    def setUp(self):
+        self.engine = CaptureEngine()
+        self.config = defaults()
+        self.config["categories"] = [dict(id="energy", name="Energy", icon="flash", color="#3988ce")]
+        self.config["groups"] = [dict(id="profile", name="Profile", icon="timer", color="#3988ce",
+                                      category="energy", active=True, mode="change",
+                                      seconds=60, minimum=10, threshold=5)]
+        self.config["rules"] = [dict(field="entity", value="sensor.power", action="include", group="profile")]
+        self.row = dict(entity="sensor.power", labels=[], unit="W", domain="sensor")
+        self.engine.configure(self.config, [self.row])
+        self.start = datetime(2026, 12, 27, tzinfo=timezone.utc)
+
+    def event(self, state, seconds=0, attrs=None, old="0", old_attrs=None, stamp=None):
+        new_state = SimpleNamespace(entity_id="sensor.power", state=state,
+                                    attributes=attrs or {"unit_of_measurement": "W"},
+                                    last_updated=stamp or self.start + timedelta(seconds=seconds))
+        old_state = None if old is None else SimpleNamespace(state=old,
+                                     attributes=old_attrs or {"unit_of_measurement": "W"})
+        return SimpleNamespace(time_fired=stamp or self.start + timedelta(seconds=seconds),
+                               data={"entity_id": "sensor.power", "old_state": old_state,
+                                     "new_state": new_state})
+
+    def test_lossless_attributes_and_microsecond_timestamp(self):
+        attrs = {"unit_of_measurement": "W", "nested": {"values": [1, "two", None]},
+                 "friendly_name": "Power"}
+        result = self.engine.process(self.event("12.5", attrs=attrs, old=None,
+                                                stamp=self.start + timedelta(microseconds=123456)))
+        self.assertEqual(result["attributes"], attrs)
+        self.assertEqual(result["raw_fields"]["attributes"], attrs)
+        self.assertEqual(result["time_ns"] % 1_000_000_000, 123456000)
+        self.assertEqual(result["measurement"], "W")
+        self.assertEqual(result["value"], 12.5)
+
+    def test_change_mode_includes_attribute_only_changes(self):
+        first = self.engine.process(self.event("10", old=None))
+        second = self.engine.process(self.event("10", seconds=1, attrs={
+            "unit_of_measurement": "W", "extra": {"source": "meter"}}))
+        self.assertIsNotNone(first)
+        self.assertIsNotNone(second)
+        self.assertFalse(second["state_changed"])
+        self.assertTrue(second["attributes_changed"])
+
+    def test_threshold_respects_minimum_and_delta(self):
+        self.config["groups"][0].update(mode="threshold", minimum=10, threshold=5)
+        self.engine.configure(self.config, [self.row])
+        self.assertIsNotNone(self.engine.process(self.event("10", old=None)))
+        self.assertIsNone(self.engine.process(self.event("12", seconds=5)))
+        self.assertIsNone(self.engine.process(self.event("14", seconds=10)))
+        accepted = self.engine.process(self.event("15", seconds=10))
+        self.assertIsNotNone(accepted)
+
+    def test_unknown_and_unavailable_are_never_filtered_by_threshold(self):
+        self.config["groups"][0].update(mode="threshold", minimum=60, threshold=100)
+        self.engine.configure(self.config, [self.row])
+        self.engine.process(self.event("10", old=None))
+        unknown = self.engine.process(self.event("unknown", seconds=1, old="10"))
+        unavailable = self.engine.process(self.event("unavailable", seconds=2, old="unknown"))
+        self.assertEqual(unknown["state"], "unknown")
+        self.assertIsNone(unknown["value"])
+        self.assertEqual(unavailable["state"], "unavailable")
+
+    def test_combined_maximum_interval_and_minimum_change(self):
+        self.config["groups"][0].update(mode="combined", seconds=30, minimum=10, threshold=5)
+        self.engine.configure(self.config, [self.row])
+        self.engine.process(self.event("10", old=None))
+        self.assertIsNone(self.engine.process(self.event("11", seconds=5)))
+        self.assertIsNotNone(self.engine.process(self.event("15", seconds=10)))
+        self.assertIsNotNone(self.engine.process(self.event("15", seconds=40)))
+
+    def test_excluded_entity_never_simulates(self):
+        self.config["rules"][0]["action"] = "exclude"
+        self.engine.configure(self.config, [self.row])
+        self.assertIsNone(self.engine.process(self.event("10", old=None)))
+        self.assertEqual(self.engine.snapshot()["filtered"], 1)
+
+    def test_invalid_attribute_tree_is_counted_without_truncation(self):
+        result = self.engine.process(self.event("10", old=None, attrs={
+            "unit_of_measurement": "W", "invalid": float("nan")}))
+        self.assertIsNone(result)
+        self.assertEqual(self.engine.snapshot()["invalid"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
