@@ -143,3 +143,30 @@ Vor jedem Schreibblock Laufzeit und Freigabe prüfen. Bei Stopp weitere Schreibv
 sperren, offene Transaktion abbrechen und Status verifizieren. Kein automatischer
 Wiederanlauf. Erst nach Auswertung und separater manueller Bestätigung ausschließlich
 diese Test-ID entfernen und Bereinigung prüfen.
+
+### b19 – Technische Vorbereitung
+
+Die Integration startet keinen Testlauf. Der manuelle Lesetest prüft zusätzlich,
+ob ein gültiger, nicht partieller B-Tree-Index mit führender Zeitspalte existiert.
+Er verändert weder Schema noch Daten und benötigt keine neuen Rechte.
+
+Das Modul persistence.py hat keine Anbindung an HA, keinen Verbindungsaufbau
+mit HA-Zugangsdaten und keinen Startdienst. Nur der CI-Test stellt eine Verbindung
+zur separaten Wegwerfdatenbank timeseries_trial bereit. Die normale PostgreSQL-Tabelle
+trial.samples ist für kurze Testläufe vorgesehen. Sie liegt außerhalb der Hypertable
+und enthält je Lauf eine fortlaufende Nummer, Entität, UTC-Zeit, Nanosekunden und JSONB.
+Damit bleiben auch zwei Messpunkte mit demselben Zeitstempel unterscheidbar.
+
+Pro Block gelten maximal 128 Zeilen und 1 MiB für JSON und Entitätsnamen.
+Eine Transaktion prüft vor dem Commit alle Inhalte. Ein identischer Wiederholungsversuch
+ist zulässig, ein widersprüchlicher Inhalt bricht den Block ab. Bei Verbindungsfehler
+oder Zeitüberschreitung ist eine Wiederholung mit unverändertem Block möglich.
+Nach endgültigem Fehler oder Abbruch endet der Lauf. Bestätigte Zeilen, Fehler,
+Wiederholungen und letzte Blockdauer bleiben im RAM. Bei unklarer Commit-Bestätigung
+muss vor der Auswertung der Datenbestand nach Lauf-ID abgeglichen werden.
+Es gibt keine dauerhafte Warteschlange und keinen automatischen Neustart.
+
+Der Not-Aus im Modul sperrt neue Blöcke und bricht die laufende Aufgabe ab.
+Bedienelemente, HA-Aktion, automatischer Stopp, Auswertung und manuell bestätigte
+Bereinigung werden erst mit dem späteren Test implementiert. Keine produktiven
+Zugangsdaten ändern oder Testtabellen anlegen.

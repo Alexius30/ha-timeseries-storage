@@ -11,7 +11,7 @@ class ReaderTests(IsolatedAsyncioTestCase):
         self.conn = MagicMock()
         self.info = dict(db="ha_history", login="timeseries_storage", readonly="on",
                          tls=True, unsafe=False, timescale="2.31", postgres="18")
-        self.hyper = dict(num_chunks=135, compression_enabled=True)
+        self.hyper = dict(time_index=True, num_chunks=135, compression_enabled=True)
         self.columns = [(t, k, v) for t, fields in db.COLUMNS.items() for k, v in fields.items()]
         self.conn.fetchrow = AsyncMock(side_effect=lambda sql: self.info if sql == db.CHECK else self.hyper)
         self.samples = [("sensor.a", datetime.now(timezone.utc), 1798038087796865001, "W", 0, None)]
@@ -20,6 +20,7 @@ class ReaderTests(IsolatedAsyncioTestCase):
     async def test_sample(self):
         result = await db.inspect_history(self.conn)
         self.assertIs(result["tls"], True)
+        self.assertTrue(result["time_index"])
         self.conn.transaction.assert_called_once_with(readonly=True)
         self.assertEqual(result["samples"][0]["time_ns"], "1798038087796865001")
         self.assertEqual(result["samples"][0]["value"], 0)
