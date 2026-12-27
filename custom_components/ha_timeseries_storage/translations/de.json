@@ -7,13 +7,14 @@
       },
       "reconfigure": {
         "title": "PostgreSQL · ha_history",
-        "description": "Nur Lesen mit timeseries_storage. Passwort für jeden Test neu eingeben. Haken entfernen und absenden, um die Zugangsdaten zu löschen. TLS prefer erlaubt unverschlüsselte Verbindungen.",
+        "description": "Nur Lesen mit timeseries_storage. Passwort für jeden Test neu eingeben. Haken entfernen und absenden, um die Zugangsdaten zu löschen. TLS prefer erlaubt unverschlüsselte Verbindungen. Für die eigene CA verify-full wählen und den Pfad unter /config/ssl/ angeben. verify-ca prüft nur die Kette.",
         "data": {
           "enabled": "Lesezugriff aktivieren und testen",
           "host": "Host",
           "port": "Port",
           "ssl": "TLS",
-          "password": "Passwort"
+          "password": "Passwort",
+          "ca_file": "CA-Zertifikat (.crt oder .pem)"
         }
       }
     },
@@ -31,7 +32,12 @@
       "timeout": "Zeitlimit erreicht",
       "auth": "Anmeldung fehlgeschlagen",
       "permission": "Leserechte fehlen",
-      "connection": "Verbindung oder Abfrage fehlgeschlagen"
+      "connection": "Verbindung oder Abfrage fehlgeschlagen",
+      "ca_file": "CA-Datei fehlt, ist unlesbar oder ungültig. Pfad unter /config/ssl/ prüfen.",
+      "tls_mode": "Mit CA-Datei verify-full oder verify-ca wählen.",
+      "tls_hostname": "Hostname stimmt nicht mit dem Zertifikat überein.",
+      "tls_expired": "Zertifikat abgelaufen.",
+      "tls_certificate": "Zertifikatsprüfung fehlgeschlagen. CA und Zertifikatskette prüfen."
     }
   }
 }

@@ -7,13 +7,14 @@
       },
       "reconfigure": {
         "title": "PostgreSQL · ha_history",
-        "description": "Read only as timeseries_storage. Enter password for each test. Uncheck and submit to forget credentials. TLS prefer permits unencrypted connections.",
+        "description": "Read only as timeseries_storage. Enter password for each test. Uncheck and submit to forget credentials. TLS prefer permits unencrypted connections. For a private CA choose verify-full and enter its path under /config/ssl/. verify-ca checks only the chain.",
         "data": {
           "enabled": "Enable and test read access",
           "host": "Host",
           "port": "Port",
           "ssl": "TLS",
-          "password": "Password"
+          "password": "Password",
+          "ca_file": "CA certificate (.crt or .pem)"
         }
       }
     },
@@ -31,7 +32,12 @@
       "timeout": "Timeout",
       "auth": "Authentication failed",
       "permission": "Missing read privileges",
-      "connection": "Connection or query failed"
+      "connection": "Connection or query failed",
+      "ca_file": "Missing, unreadable or invalid CA file. Check path under /config/ssl/.",
+      "tls_mode": "Choose verify-full or verify-ca with a CA file.",
+      "tls_hostname": "Certificate hostname mismatch.",
+      "tls_expired": "Certificate expired.",
+      "tls_certificate": "Certificate verification failed. Check CA and chain."
     }
   }
 }
