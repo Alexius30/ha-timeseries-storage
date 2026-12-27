@@ -45,7 +45,10 @@ def normalize_event(event):
     if getattr(new, "entity_id", entity_id) != entity_id:
         raise CaptureError("entity")
     stamp = _utc(getattr(event, "time_fired", None) or getattr(new, "last_updated", None))
-    attrs = _attributes(dict(new.attributes))
+    try:
+        attrs = _attributes(dict(new.attributes))
+    except (TypeError, ValueError):
+        raise CaptureError("attributes") from None
     state = str(new.state)
     unit = attrs.get("unit_of_measurement")
     measurement = unit.strip() if isinstance(unit, str) and unit.strip() else "state"
@@ -56,7 +59,10 @@ def normalize_event(event):
     except (TypeError, ValueError):
         value = None
     old = data.get("old_state")
-    old_attrs = _attributes(dict(old.attributes)) if old is not None else {}
+    try:
+        old_attrs = _attributes(dict(old.attributes)) if old is not None else {}
+    except (TypeError, ValueError):
+        raise CaptureError("attributes") from None
     return {
         "entity_id": entity_id,
         "time": stamp.isoformat(timespec="microseconds").replace("+00:00", "Z"),
@@ -84,7 +90,7 @@ class CaptureEngine:
         self._unsubscribe = None
         self._timer = None
         self.stats = {"events": 0, "eligible": 0, "simulated": 0,
-                      "filtered": 0, "deferred": 0, "invalid": 0}
+                      "filtered": 0, "deferred": 0, "ignored": 0, "invalid": 0}
 
     @staticmethod
     def _policy(result, profiles, config):
@@ -212,7 +218,16 @@ class CaptureEngine:
         """Return a simulated measurement or None. No queue or database is touched."""
         self.stats["events"] += 1
         data = getattr(event, "data", None)
-        entity = data.get("entity_id") if isinstance(data, dict) else None
+        if not isinstance(data, dict):
+            self.stats["invalid"] += 1
+            return None
+        if data.get("new_state") is None:
+            self.stats["ignored"] += 1
+            return None
+        entity = data.get("entity_id")
+        if not isinstance(entity, str):
+            self.stats["invalid"] += 1
+            return None
         result = self.results.get(entity)
         if not result or result["status"] not in ("included", "provisional"):
             self.stats["filtered"] += 1
