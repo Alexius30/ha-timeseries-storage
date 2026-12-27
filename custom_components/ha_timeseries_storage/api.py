@@ -1,9 +1,11 @@
 """Admin-only metadata inventory and atomic local preferences."""
 import logging
+from time import perf_counter
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import callback
 import asyncio
-from copy import deepcopy
 from .database import CheckError, probe
-from .capture import CaptureEngine
+from .capture import CaptureEngine, BATCH
 from .configuration import evaluate
 
 import voluptuous as vol
@@ -18,24 +20,27 @@ from .preferences import Preferences
 _LOGGER = logging.getLogger(__name__)
 
 
-def inventory(hass):
+def _rows(hass):
     entities = er.async_get(hass).entities
-    devices = dr.async_get(hass).devices
-    labels = lr.async_get(hass).labels
-    rows = []
+    devices = dr.async_get(hass)
     for state in hass.states.async_all():
         entry = entities.get(state.entity_id)
         device_id = entry.device_id if entry else None
-        device = devices.get(device_id) if device_id else None
+        device = devices.async_get(device_id) if device_id else None
         unit = state.attributes.get("unit_of_measurement")
-        rows.append({"entity": state.entity_id, "name": state.name,
+        yield {"entity": state.entity_id, "name": state.name,
                      "domain": state.domain, "area": (entry.area_id if entry else None) or (device.area_id if device else None),
                      "device_class": state.attributes.get("device_class"), "state_class": state.attributes.get("state_class"),
                      "device": device_id, "integration": entry.platform if entry else None,
                      "unit": unit if isinstance(unit, str) and unit.strip() else None,
                      "labels": sorted(set(entry.labels if entry else ()) |
-                                      set(device.labels if device else ()))})
-    return rows, {"area": {k: v.name for k,v in ar.async_get(hass).areas.items()}, "device": {k: v.name_by_user or v.name or k for k, v in devices.items()},
+                                      set(device.labels if device else ()))}
+
+
+def inventory(hass):
+    labels = lr.async_get(hass).labels
+    devices = dr.async_get(hass).devices
+    return list(_rows(hass)), {"area": {k: v.name for k,v in ar.async_get(hass).areas.items()}, "device": {v.id: v.name_by_user or v.name or v.id for v in devices},
                   "label": {k: v.name for k, v in labels.items()}}
 
 
@@ -55,10 +60,10 @@ async def configuration(hass, connection, msg):
         return
     try:
         result = await prefs.request(lambda: inventory(hass), msg)
-        if msg["action"] in ("read", "save"):
+        if msg["action"] in ("read", "save") and hass.data[DOMAIN].get("preferences") is prefs:
             capture = hass.data[DOMAIN].get("capture")
             if capture is not None:
-                capture.configure(result["config"], result.get("rows", list(capture.rows.values())),
+                capture.configure(result["config"], result.get("rows", capture.rows.values()),
                                   result.get("known"), result.get("results"))
     except ValueError as exc:
         prefs.log("warning", "config.invalid", str(exc))
@@ -114,53 +119,79 @@ async def setup(hass):
         prefs.log("fatal", "startup.failed", "Start abgebrochen, gespeicherte Einstellungen unverändert")
         raise
     state["preferences"] = prefs
-    rows, _ = inventory(hass)
-    known = prefs.data["known"]
-    known = {key: set(values) for key, values in known.items()} if known is not None else None
-    _, results = await asyncio.to_thread(evaluate, prefs.data["config"], rows, known) if len(rows) > 500 else evaluate(
-        prefs.data["config"], rows, known)
     capture = CaptureEngine()
-    capture.configure(prefs.data["config"], rows, known, results)
-    capture.start(hass)
     state["capture"] = capture
-
     refresh_task = None
     refresh_pending = False
+    ready = False
+
+    async def rebuild():
+        started = perf_counter()
+        rows = []
+        for row in _rows(hass):
+            rows.append(row)
+            if len(rows) % BATCH == 0:
+                await asyncio.sleep(0)
+        collected = perf_counter()
+        revision = prefs.data["revision"]
+        config = prefs.data["config"]
+        known = prefs.data["known"]
+        known = {key: set(values) for key, values in known.items()} if known is not None else None
+        _, results = await hass.async_add_executor_job(evaluate, config, rows, known)
+        evaluated = perf_counter()
+        if state.get("capture") is not capture or revision != prefs.data["revision"]:
+            return
+        capture.configure(config, rows, known, results)
+        capture.start(hass)
+        _LOGGER.debug("Capture entities=%d inventory=%.1f ms filters=%.1f ms setup=%.1f ms",
+                      len(rows), (collected-started)*1000, (evaluated-collected)*1000,
+                      (perf_counter()-evaluated)*1000)
+    @callback
     def invalidate(event):
         nonlocal refresh_task, refresh_pending
         prefs.cache = None
         refresh_pending = True
-        if refresh_task is not None and not refresh_task.done():
+        if not ready or (refresh_task is not None and not refresh_task.done()):
             return
-        async def refresh():
-            nonlocal refresh_pending
-            while refresh_pending:
-                refresh_pending = False
-                await asyncio.sleep(0)
-                fresh_rows, _ = inventory(hass)
-                revision = prefs.data["revision"]
-                config = deepcopy(prefs.data["config"])
-                known_snapshot = prefs.data["known"]
-                current_known = ({key: set(values) for key, values in known_snapshot.items()}
-                                 if known_snapshot is not None else None)
-                _, fresh_results = await asyncio.to_thread(
-                    evaluate, config, fresh_rows, current_known)
-                if state.get("preferences") is not prefs or state.get("capture") is not capture:
-                    return
-                if prefs.data["revision"] != revision:
-                    refresh_pending = True
-                    continue
-                capture.configure(config, fresh_rows, current_known, fresh_results)
         refresh_task = hass.async_create_task(refresh())
 
-    from homeassistant.core import callback
-    invalidate = callback(invalidate)
+    async def refresh():
+        nonlocal refresh_pending
+        while refresh_pending:
+            # Merge bursts across event loop turns, with bounded latency.
+            await asyncio.sleep(1)
+            refresh_pending = False
+            await rebuild()
+
+    @callback
+    def on_started(event):
+        nonlocal ready
+        ready = True
+        invalidate(event)
+
     def stop_refresh():
+        nonlocal ready
+        ready = False
         if refresh_task is not None:
             refresh_task.cancel()
-    state["listeners"] = [capture.stop, stop_refresh] + [
+
+    listeners = state["listeners"] = [capture.stop, stop_refresh] + [
         hass.bus.async_listen(event, invalidate) for event in
         ("entity_registry_updated","device_registry_updated","area_registry_updated","label_registry_updated")]
+    try:
+        await rebuild()
+    except BaseException:
+        for stop in listeners:
+            stop()
+        state.pop("capture", None)
+        state.pop("preferences", None)
+        raise
+    if hass.is_running:
+        ready = True
+        if refresh_pending:
+            invalidate(None)
+    else:
+        listeners.append(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, on_started))
     prefs.forward("startup.failed", "fatal", resolved=True)
     prefs.log("info", "storage.started", "Timeseries gestartet")
 
