@@ -32,6 +32,7 @@ async def async_setup_entry(hass, entry):
 
     runtime = hass.data[DOMAIN]
     manager = TrialManager(runtime["capture"], entry.data, Store(hass, 1, DOMAIN + ".trial"))
+    manager.journal = runtime["preferences"]
     await manager.restore()
     runtime["trial"] = manager
 

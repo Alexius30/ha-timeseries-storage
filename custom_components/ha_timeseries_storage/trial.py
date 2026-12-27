@@ -83,6 +83,7 @@ async def inspect_run(settings, run_id, expected=None):
 class TrialManager:
     def __init__(self, capture, settings, store):
         self.capture, self.settings, self.store = capture, settings, store
+        self.journal = None
         self.meta = {}
         self.writer = self.task = self.timer = None
         self.queue = deque()
@@ -217,3 +218,13 @@ class TrialManager:
                 self.meta["phase"] = "interrupted"
             finally:
                 self.task = None
+                if self.journal:
+                    phase=self.meta["phase"]
+                    bad=phase in ("failed","overflow","interrupted") or self.meta["simulated"]!=w.confirmed
+                    code="trial.overflow" if phase=="overflow" else "trial.failed" if bad else "trial.state"
+                    self.journal.log("error" if bad else "info",code,"Schreibtest · "+phase,
+                        subject="Schreibtest",expected=f"{self.meta['simulated']} Einträge",
+                        actual=f"{w.confirmed} bestätigt · {phase} · {w.failures} Fehler")
+                    if not bad and phase=="finished":
+                        for prior in ("trial.failed","trial.overflow"):
+                            self.journal.forward(prior,"error",resolved=True,subject="Schreibtest")
