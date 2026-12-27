@@ -89,6 +89,16 @@ class CaptureTests(unittest.TestCase):
         self.assertIsNone(result)
         self.assertEqual(self.engine.snapshot()["invalid"], 1)
 
+    def test_unrelated_configuration_save_preserves_sampling_baseline(self):
+        self.engine.process(self.event("10", old=None))
+        baseline = self.engine.last["sensor.power"]
+        changed = {**self.config, "review_days": self.config["review_days"] + 1}
+        self.engine.configure(changed, [self.row])
+        self.assertIs(self.engine.last["sensor.power"], baseline)
+        changed["groups"] = [{**changed["groups"][0], "threshold": 10}]
+        self.engine.configure(changed, [self.row])
+        self.assertNotIn("sensor.power", self.engine.last)
+
     def test_projection_separates_time_and_event_driven_profiles(self):
         self.config["groups"][0].update(mode="fixed", seconds=60)
         self.engine.configure(self.config, [self.row])
