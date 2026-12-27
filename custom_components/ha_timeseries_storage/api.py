@@ -61,7 +61,12 @@ async def configuration(hass, connection, msg):
 
         connection.send_error(msg["id"], "failed", "Zugriff fehlgeschlagen. HA-Protokoll prüfen.")
     else:
-        connection.send_result(msg["id"], result)
+        runtime = hass.data[DOMAIN]
+        entry = runtime.get("entry")
+        if runtime.get("preferences") is not prefs or entry is None:
+            connection.send_error(msg["id"], "unavailable", "Integration neu geladen.")
+            return
+        connection.send_result(msg["id"], {**result, "history_configured": bool(entry.data.get("password"))})
 
 
 @websocket_api.websocket_command({vol.Required("type"): DOMAIN + "/ui_failure"})
@@ -116,8 +121,9 @@ async def history_probe(hass, connection, msg):
         return
     runtime = hass.data[DOMAIN]
     entry = runtime.get("entry")
+    prefs = runtime.get("preferences")
     lock = runtime.setdefault("probe_lock", asyncio.Lock())
-    if not entry or lock.locked():
+    if not entry or prefs is None or lock.locked():
         connection.send_error(msg["id"], "busy", "Prüfung derzeit nicht möglich.")
         return
     async with lock:
@@ -126,7 +132,7 @@ async def history_probe(hass, connection, msg):
         except CheckError as exc:
             connection.send_error(msg["id"], str(exc), "Leseprüfung fehlgeschlagen.")
         else:
-            if runtime.get("entry") is entry:
+            if runtime.get("entry") is entry and runtime.get("preferences") is prefs:
                 connection.send_result(msg["id"], result)
             else:
                 connection.send_error(msg["id"], "unavailable", "Integration neu geladen.")

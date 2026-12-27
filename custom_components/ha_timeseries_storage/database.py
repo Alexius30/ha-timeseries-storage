@@ -17,6 +17,7 @@ COLUMNS = {
 CHECK = """
 SELECT current_database() AS db, current_user AS login,
        current_setting('transaction_read_only') AS readonly,
+       (SELECT ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()) AS tls,
        current_setting('server_version') AS postgres,
        (SELECT extversion FROM pg_extension WHERE extname='timescaledb') AS timescale,
        (r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls
@@ -69,7 +70,7 @@ async def inspect_history(conn):
             samples.append(dict(entity=entity, time=stamp.astimezone(timezone.utc).isoformat(),
                                 time_ns=str(ns), measurement=unit, state=state,
                                 value=value if value is None or math.isfinite(value) else str(value)))
-        return dict(postgres=info["postgres"], timescale=info["timescale"],
+        return dict(tls=info["tls"], postgres=info["postgres"], timescale=info["timescale"],
                     chunks=hyper["num_chunks"], compression=hyper["compression_enabled"],
                     samples=samples)
 
