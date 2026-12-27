@@ -1,4 +1,7 @@
-"""Single preview instance."""
+"""Configure optional read access via the native HA reconfiguration flow."""
+import voluptuous as vol
+from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
+from .database import HOST, CheckError, probe
 from homeassistant.config_entries import ConfigFlow
 
 from . import DOMAIN
@@ -11,3 +14,30 @@ class StorageFlow(ConfigFlow, domain=DOMAIN):
         if user_input is None:
             return self.async_show_form(step_id="user")
         return self.async_create_entry(title="HA Timeseries Storage", data={})
+
+    async def async_step_reconfigure(self, user_input=None):
+        entry = self._get_reconfigure_entry()
+        errors = {}
+        if user_input is not None:
+            if not user_input["enabled"]:
+                return self.async_update_reload_and_abort(entry, data={})
+            settings = {**user_input, "host": user_input["host"].strip()}
+            try:
+                await probe(settings)
+            except CheckError as exc:
+                errors["base"] = str(exc)
+            else:
+                return self.async_update_reload_and_abort(entry, data=settings)
+        data = entry.data
+        return self.async_show_form(
+            step_id="reconfigure", errors=errors,
+            data_schema=vol.Schema({
+                vol.Required("enabled", default=bool(data.get("password"))): bool,
+                vol.Required("host", default=data.get("host", HOST)): vol.All(
+                    str, vol.Match(r"^[A-Za-z0-9][A-Za-z0-9.-]*$")),
+                vol.Required("port", default=data.get("port", 5432)): vol.All(
+                    vol.Coerce(int), vol.Range(min=1, max=65535)),
+                vol.Required("ssl", default=data.get("ssl", "prefer")):
+                    vol.In(["prefer", "verify-full", "disable"]),
+                vol.Optional("password"): TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD)),
+            }))

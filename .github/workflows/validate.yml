@@ -45,7 +45,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           repository: Alexius30/ha-ui-core-alexius30
-          ref: 68687de9a1131e56fca6867825e968b01ce1dcdb
+          ref: ae9e05644624b03ac6feb3c2d1a4c9d09cecf2c6
           path: ha-ui-core-alexius30
           persist-credentials: false
       - name: Browser layout and interaction tests
@@ -69,3 +69,26 @@ jobs:
           path: tested-version.txt
           overwrite: true
           if-no-files-found: error
+
+  database:
+    runs-on: ubuntu-latest
+    services:
+      timescale:
+        image: timescale/timescaledb:latest-pg18
+        env:
+          POSTGRES_PASSWORD: ci-test
+          POSTGRES_DB: ha_history
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ha_history"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python -m pip install asyncpg==0.31.0
+      - run: PYTHONPATH=. python tests/check_postgres.py

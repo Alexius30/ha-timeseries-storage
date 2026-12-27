@@ -80,6 +80,11 @@ with sync_playwright() as pw:
     state=dict(config=defaults(),revision=0,known=None,version="0.1.0b9",events=[],
                names={"device":{"goe":"Wallbox"},"label":{"energy":"Energie"}})
     def call(msg):
+        if msg["type"]=="ha_timeseries_storage/history_probe":
+            assert len(msg)==1
+            return dict(postgres="18.6",timescale="2.31.0",chunks=135,compression=True,
+                        samples=[dict(entity="sensor.test",time="2026-12-23T15:00:00Z",
+                                      value=0,measurement="W",state=None)])
         if msg["type"]=="ha_ui_core_alexius30/logs":
             assert msg["source"]=="ha_timeseries_storage"
             return dict(entries=[],stats={},days=[[86400,0]],total=0,page=0)
@@ -108,6 +113,11 @@ with sync_playwright() as pw:
     page.locator("main.page > #view .metric.card").first.wait_for()
     assert not page.get_by_text("Kombinierte Filter · 0").count()
     assert not page.get_by_role("alert").count()
+    click("Datenverwaltung")
+    click("Lesetest starten")
+    visible("0 · W")
+    fits()
+    click("Übersicht")
     click("Erstbestand bestätigen")
     visible("Version 0.1.0b9 · Stand 1")
     fits()
