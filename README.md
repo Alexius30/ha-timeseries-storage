@@ -83,6 +83,22 @@ Der eigene JSON-Export ersetzt beim Einlesen Profile, Kategorien, Filter,
 Standardintervall und Prioritäten im Entwurf. Er enthält persönliche Metadaten.
 Nur lokal aufbewahren. Noch keine Messwertaufzeichnung.
 
+## Ereigniserfassung ab 0.1.0b15
+
+Die zentrale Erfassungsengine verarbeitet HA-State-Changed-Ereignisse zunächst ausschließlich im Simulationsbetrieb.
+Sie verwendet die vorhandene Filter- und Profilberechnung; ausgeschlossene und nicht freigegebene Entitäten
+werden vor der Attributverarbeitung verworfen. Die Ereignisdaten enthalten Zustand, vollständige Attribute,
+Einheit, UTC-Ereigniszeit und den daraus ohne künstliche Nanosekundenpräzision abgeleiteten Sortierwert.
+Auch `unknown` und `unavailable` bleiben eigenständige Ereignisse. Attributänderungen bei gleichem Zustand
+werden erkannt.
+
+Die Profilstrategien werden zentral simuliert: festes Intervall (einschließlich regelmäßiger gleicher Werte),
+Zustandsänderung, Mindeständerung sowie Mindeständerung oder maximales Intervall. Der lokale Timer arbeitet
+nur für freigegebene Profile. Der Simulationszustand bleibt flüchtig im Arbeitsspeicher; es gibt keine SQLite-
+oder PostgreSQL-Schreibzugriffe. Die Mengenprojektion weist zeitbasierte Messpunkte getrennt von
+ereignisabhängigen Entitäten aus. Eine Byte-Prognose wird ohne gemessene reale Datensatzgrößen bewusst nicht
+erfunden. Persistenter Puffer und Writer folgen erst in b16/b17.
+
 ## Optionaler PostgreSQL-Lesetest
 
 HA UI Core mit PR #8 zuerst installieren. Die Konfiguration bleibt ohne Datenbank nutzbar.
