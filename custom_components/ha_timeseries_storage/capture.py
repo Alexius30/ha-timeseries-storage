@@ -28,7 +28,7 @@ def _attributes(value):
         raise CaptureError("attributes")
     try:
         # Validate the complete tree; never truncate or silently discard fields.
-        return json.loads(json.dumps(value, ensure_ascii=False, allow_nan=False))
+        return json.loads(json.dumps(value, ensure_ascii=True, allow_nan=False))
     except (TypeError, ValueError, RecursionError):
         raise CaptureError("attributes") from None
 
@@ -92,9 +92,9 @@ class CaptureEngine:
             return None
         profile = profiles.get(result.get("group"))
         if profile:
-            return (result["status"], profile["id"], profile["mode"], profile["seconds"],
+            return (profile["id"], profile["mode"], profile["seconds"],
                     profile.get("minimum", 0), profile.get("threshold", 0))
-        return (result["status"], "@default", "fixed", config["interval"], 0, 0)
+        return ("@default", "fixed", config["interval"], 0, 0)
 
     def configure(self, config, rows, known=None, results=None):
         previous_results, previous_profiles, previous_config = self.results, self.profiles, self.config
@@ -234,7 +234,7 @@ class CaptureEngine:
         stamp = datetime.fromisoformat(record["time"].replace("Z", "+00:00"))
         previous = self.last.get(entity)
         force_state = record["state"] in ("unknown", "unavailable")
-        attrs_hash = hashlib.sha256(json.dumps(record["attributes"], sort_keys=True, ensure_ascii=False,
+        attrs_hash = hashlib.sha256(json.dumps(record["attributes"], sort_keys=True, ensure_ascii=True,
                                                 allow_nan=False, separators=(",", ":")).encode()).hexdigest()
         changed = (previous is None or record["state"] != previous["state"]
                    or attrs_hash != previous["attributes_hash"])
