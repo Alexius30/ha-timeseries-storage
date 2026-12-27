@@ -100,6 +100,9 @@ class CaptureEngine:
         self._deadline = None
         self._retry = {}
         self._due_handle = None
+        self.last_live = None
+        self.live_events = 0
+        self.last_sample = None
         self.stats = {"events": 0, "eligible": 0, "simulated": 0,
                       "filtered": 0, "deferred": 0, "ignored": 0, "invalid": 0}
 
@@ -168,6 +171,8 @@ class CaptureEngine:
     async def _async_event(self, event):
         """Keep timer and subscription changes on the HA event loop."""
         if self.hass is not None:
+            self.live_events += 1
+            self.last_live = event.time_fired
             self.handle_event(event)
 
     def stop(self):
@@ -405,6 +410,7 @@ class CaptureEngine:
         self._retry.pop(entity, None)
         self.last[entity] = {"time": stamp, "state": record["state"],
                              "value": record["value"], "attributes_hash": attrs_hash}
+        self.last_sample = stamp
         self.stats["simulated"] += 1
         return record
 
@@ -421,7 +427,11 @@ class CaptureEngine:
                 points_per_day += 86400 / seconds
             else:
                 event_driven += 1
-        return {**self.stats, "entities": len(self.rows),
+        return {"listening": self._unsubscribe is not None, "pending": len(self._pending),
+                "live_events": self.live_events,
+                "last_live": self.last_live.isoformat() if self.last_live else None,
+                "last_sample": self.last_sample.isoformat() if self.last_sample else None,
+                **self.stats, "entities": len(self.rows),
                 "eligible_entities": sum(r["status"] in ("included", "provisional")
                                          for r in self.results.values()),
                 "projection": {"time_based_points_per_day": round(points_per_day, 2),
