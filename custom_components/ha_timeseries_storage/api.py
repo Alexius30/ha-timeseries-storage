@@ -73,7 +73,10 @@ async def configuration(hass, connection, msg):
         if runtime.get("preferences") is not prefs or entry is None:
             connection.send_error(msg["id"], "unavailable", "Integration neu geladen.")
             return
-        connection.send_result(msg["id"], {**result, "history_configured": bool(entry.data.get("password"))})
+        capture = runtime.get("capture")
+        connection.send_result(msg["id"], {**result,
+            "history_configured": bool(entry.data.get("password")),
+            "capture": capture.snapshot() if capture is not None else None})
 
 
 @websocket_api.websocket_command({vol.Required("type"): DOMAIN + "/ui_failure"})
