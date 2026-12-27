@@ -34,11 +34,14 @@ class Preferences:
         self.events = deque(maxlen=100)
         self.data = {"revision": 0, "config": defaults(), "known": None}
 
-    def forward(self, code, level, resolved=False):
+    def forward(self, code, level, resolved=False, **details):
         if self.provider is None:
             return
         try:
             core = self.provider()
+            if details and isinstance(core,dict) and callable(core.get("logs_v2")):
+                self.offline = False
+                return core["logs_v2"]("ha_timeseries_storage",code,level,resolved=resolved,**details)
             sink = core.get("logs_v1") if isinstance(core, dict) else None
             if callable(sink):
                 result = sink("ha_timeseries_storage", code, level, resolved=resolved)
@@ -51,8 +54,10 @@ class Preferences:
             _LOGGER.warning("Logcenter nicht verfügbar, lokales Protokoll aktiv")
         self.offline = True
 
-    def log(self, level, code, message):
-        self.forward(code, level)
+    def log(self, level, code, message, **details):
+        self.forward(code, level, **details)
+        if "expected" in details:
+            message += f" · Soll {details['expected']} · Ist {details['actual']}"
         levels = ("info", "warning", "error", "critical", "fatal")
         if levels.index(level) < levels.index(self.data["config"]["log_level"]):
             return
@@ -88,9 +93,9 @@ class Preferences:
                     self.log("info", "entities.new", f"{len(new)} neue Entitäten")
                 self.new_entities = new
             conflict = any(r["status"] == "conflict" for r in results.values())
-            if conflict:
+            if conflict and not self.conflict:
                 self.log("warning", "config.conflict", "Intervallkonflikt")
-            elif self.conflict:
+            elif not conflict and self.conflict:
                 self.forward("config.conflict", "warning", resolved=True)
             self.conflict = conflict
             if action == "save":

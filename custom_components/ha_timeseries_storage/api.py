@@ -67,7 +67,7 @@ async def configuration(hass, connection, msg):
                 capture.configure(result["config"], result.get("rows", capture.rows.values()),
                                   result.get("known"), result.get("results"))
     except ValueError as exc:
-        prefs.log("warning", "config.invalid", str(exc))
+        prefs.log("warning", "config.invalid", str(exc), expected="Gültige Konfiguration",actual=str(exc))
         connection.send_error(msg["id"], "invalid_config", str(exc))
     except Exception:
         _LOGGER.exception("Konfigurationszugriff fehlgeschlagen")
@@ -131,10 +131,13 @@ async def trial_command(hass, connection, msg):
         return
     try:
         result = await manager.command(msg["action"], msg.get("run", ""), msg.get("token", ""))
-    except Exception:
+    except Exception as exc:
+        hass.data[DOMAIN]["preferences"].log("error","trial.failed","Testaktion fehlgeschlagen",
+            subject=msg["action"],expected="Aktion erfolgreich",actual=type(exc).__name__)
         connection.send_error(msg["id"], "trial_failed",
                               "Testaktion fehlgeschlagen. Status, Testzugänge und Berechtigungen prüfen.")
     else:
+        hass.data[DOMAIN]["preferences"].forward("trial.failed","error",resolved=True,subject=msg["action"])
         connection.send_result(msg["id"], result)
 
 
@@ -256,9 +259,12 @@ async def history_probe(hass, connection, msg):
         try:
             result = await probe(entry.data)
         except CheckError as exc:
+            prefs.log("error","db.connection","Leseprüfung fehlgeschlagen",subject="ha_history",
+                      expected="Lesetest erfolgreich",actual=str(exc))
             connection.send_error(msg["id"], str(exc), "Leseprüfung fehlgeschlagen.")
         else:
             if runtime.get("entry") is entry and runtime.get("preferences") is prefs:
+                prefs.forward("db.connection","error",resolved=True,subject="ha_history")
                 connection.send_result(msg["id"], result)
             else:
                 connection.send_error(msg["id"], "unavailable", "Integration neu geladen.")

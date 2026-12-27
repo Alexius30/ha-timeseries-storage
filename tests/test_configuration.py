@@ -114,3 +114,18 @@ class TestPreferences(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(saved["rows"], [])
         self.assertNotEqual(saved["inventory_id"],read["inventory_id"])
         self.assertEqual(saved["results"], {})
+
+class LogContract(unittest.TestCase):
+    def test_comparison_and_legacy_bridge(self):
+        from custom_components.ha_timeseries_storage.preferences import Preferences
+        from unittest.mock import Mock
+        sink=Mock()
+        provider={"logs_v2":sink}
+        prefs=Preferences(None,"test",lambda:provider)
+        prefs.log("error","db.connection","Test",subject="ha_history",expected="OK",actual="timeout")
+        self.assertIn("Soll OK · Ist timeout",prefs.events[0]["message"])
+        self.assertEqual(sink.call_args.kwargs["actual"],"timeout")
+        provider.clear()
+        provider["logs_v1"]=sink
+        prefs.forward("db.connection","error",resolved=True,subject="ha_history")
+        self.assertEqual(sink.call_args.kwargs,{"resolved":True})
