@@ -120,3 +120,26 @@ die Rolle, ausgewählte effektive Rechte, Spaltentypen, Hypertable und bis zu ze
 Messpunkte. Keine Hintergrundabfragen und keine Datenbankänderungen.
 Ein Timeout bei großen Beständen erfordert eine Prüfung der Abfrageplanung.
 Zum Entfernen der Zugangsdaten erneut konfigurieren, Haken entfernen und absenden.
+
+### Diagnose der Simulation (b18)
+
+Seit dem Start der Erfassung zählt jeder Aufruf genau einmal. HA-Ereignisse plus
+Initialisierungen (auch nach Profilwechsel) plus Intervallprüfungen ergeben die
+Gesamtzahl. Jedes Ergebnis ist simuliert, gefiltert, ignoriert (Entfernung),
+ungültig oder zurückgestellt. Zurückgestellt bedeutet übersprungen, ohne Warteschlange.
+Gründe und Profile sind zwei Aufteilungen derselben Summe. Profilnamen zeigen den
+aktuellen Stand. Nach 128 Profil-IDs werden weitere zusammengefasst.
+
+Verfügbarkeitswechsel einschließlich Rückkehr werden sofort simuliert.
+Ältere Zeitstempel als der letzte Messpunkt verändern dessen Basis nicht.
+Bei Schwellenprofilen gelten Attributänderungen weiterhin als eigener Auslöser
+nach Ablauf des Mindestabstands.
+
+### Vorgabe für den späteren Schreibtest (noch nicht aktiv)
+
+Nur manueller Start, isolierte Test-ID, maximal zehn Minuten. Manueller Not-Aus
+unabhängig vom Ablauf-Timer, auch über eine HA-Aktion bei ausgefallenem Panel.
+Vor jedem Schreibblock Laufzeit und Freigabe prüfen. Bei Stopp weitere Schreibvorgänge
+sperren, offene Transaktion abbrechen und Status verifizieren. Kein automatischer
+Wiederanlauf. Erst nach Auswertung und separater manueller Bestätigung ausschließlich
+diese Test-ID entfernen und Bereinigung prüfen.
