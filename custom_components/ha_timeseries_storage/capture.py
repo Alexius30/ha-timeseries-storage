@@ -143,11 +143,17 @@ class CaptureEngine:
                 key in ("unit", "device_class", "state_class")
                 for key, _ in json.loads(rule["value"]))
             for rule in self.config["rules"])
-        if (eligible or metadata_watch) and self._unsubscribe is None:
-            self._unsubscribe = self.hass.bus.async_listen("state_changed", self.handle_event)
-        elif not eligible and self._unsubscribe is not None:
+        watch = eligible or metadata_watch
+        if watch and self._unsubscribe is None:
+            self._unsubscribe = self.hass.bus.async_listen("state_changed", self._async_event)
+        elif not watch and self._unsubscribe is not None:
             self._unsubscribe()
             self._unsubscribe = None
+
+    async def _async_event(self, event):
+        """Keep timer and subscription changes on the HA event loop."""
+        if self.hass is not None:
+            self.handle_event(event)
 
     def stop(self):
         if self._timer is not None:
@@ -197,11 +203,11 @@ class CaptureEngine:
             previous = self.results.get(entity)
             _, result = evaluate(self.config, [updated], self.known)
             current = result[entity]
+            self.results[entity] = current
             if self._policy(previous, self.profiles, self.config) != self._policy(
                     current, self.profiles, self.config):
                 self.last.pop(entity, None)
                 self._sync_listener()
-            self.results[entity] = current
         return True
 
     def handle_event(self, event):
