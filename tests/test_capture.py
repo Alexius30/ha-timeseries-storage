@@ -30,6 +30,31 @@ class CaptureTests(unittest.TestCase):
                                data={"entity_id": "sensor.power", "old_state": old_state,
                                      "new_state": new_state})
 
+    def test_profile_accounting_and_recovery(self):
+        self.config["groups"][0].update(mode="threshold")
+        self.engine.configure(self.config, [self.row])
+        for seconds, value in [(0, "10"), (1, "11"), (10, "14"), (11, "10"),
+                               (12, "unavailable"), (13, "10"), (9, "90"), (23, "15")]:
+            self.engine.process(self.event(value, seconds))
+        s = self.engine.snapshot()
+        self.assertEqual(s["deferred_reasons"], {"minimum": 1, "threshold": 1,
+                                                "unchanged": 1, "late": 1})
+        self.assertEqual(s["deferred_profiles"], [{"id": "profile", "name": "Profile", "count": 4}])
+        self.assertEqual(s["simulated"], 4)
+        self.assertEqual(s["events"], sum(s[k] for k in
+            ("filtered", "ignored", "invalid", "deferred", "simulated")))
+        self.assertEqual(self.engine.last["sensor.power"]["state"], "15")
+
+    def test_fixed_interval_recovery_and_late_metadata(self):
+        self.config["groups"][0].update(mode="fixed")
+        self.engine.configure(self.config, [self.row])
+        for seconds, value in [(0, "1"), (1, "unknown"), (2, "unknown"), (3, "2"), (63, "2")]:
+            self.engine.handle_event(self.event(value, seconds))
+        self.engine.handle_event(self.event("8", 5, {"unit_of_measurement": "kW"}))
+        self.assertEqual(self.engine.rows["sensor.power"]["unit"], "W")
+        self.assertEqual(self.engine.snapshot()["deferred_reasons"], {"interval": 1, "late": 1})
+        self.assertEqual(self.engine.stats["simulated"], 4)
+
     def test_lossless_attributes_and_microsecond_timestamp(self):
         attrs = {"unit_of_measurement": "W", "nested": {"values": [1, "two", None]},
                  "friendly_name": "Power"}
@@ -177,6 +202,10 @@ class CaptureTests(unittest.TestCase):
             self.assertEqual(self.engine.snapshot()["simulated"], 1)
             await asyncio.sleep(1.15)
             self.assertGreaterEqual(self.engine.snapshot()["simulated"], 2)
+            s = self.engine.snapshot()
+            self.assertEqual(s["seed"], 1)
+            self.assertGreaterEqual(s["timer"], 1)
+            self.assertEqual(s["events"], s["seed"] + s["timer"] + s["live_events"])
             self.engine.stop()
             self.assertTrue(hass.bus.stopped)
             self.assertIsNone(self.engine.hass)

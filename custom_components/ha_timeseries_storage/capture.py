@@ -103,7 +103,9 @@ class CaptureEngine:
         self.last_live = None
         self.live_events = 0
         self.last_sample = None
-        self.stats = {"events": 0, "eligible": 0, "simulated": 0,
+        self.reasons = {}
+        self.by_profile = {}
+        self.stats = {"events": 0, "seed": 0, "timer": 0, "eligible": 0, "simulated": 0,
                       "filtered": 0, "deferred": 0, "ignored": 0, "invalid": 0}
 
     @staticmethod
@@ -211,6 +213,7 @@ class CaptureEngine:
             entity, _ = self._pending.popitem()
             state = self.hass.states.get(entity)
             if state is not None:
+                self.stats["seed"] += 1
                 self.handle_event(SimpleNamespace(time_fired=datetime.now(timezone.utc), data={
                     "entity_id": entity, "old_state": None, "new_state": state}))
         if self._pending:
@@ -252,7 +255,10 @@ class CaptureEngine:
 
     def handle_event(self, event):
         self._pending.pop(event.data.get("entity_id"), None)
-        self._refresh_metadata(event)
+        previous = self.last.get(event.data.get("entity_id"))
+        stamp = getattr(event, "time_fired", None)
+        if not previous or (isinstance(stamp, datetime) and stamp.tzinfo and stamp >= previous["time"]):
+            self._refresh_metadata(event)
         return self._accept(event)
 
     def _accept(self, event):
@@ -330,12 +336,21 @@ class CaptureEngine:
                 self._retry.pop(entity, None)
                 self.last.pop(entity, None)
                 continue
+            self.stats["timer"] += 1
             self.process(SimpleNamespace(time_fired=now, data={
                 "entity_id": entity, "old_state": state, "new_state": state}))
             if self.last.get(entity) is previous:
                 # Retain the last valid baseline without spinning on invalid attributes.
                 self._retry[entity] = now + timedelta(seconds=seconds)
         self._due_handle = self.hass.loop.call_soon(self._due_batch, entities)
+
+    def _defer(self, profile, reason):
+        self.stats["deferred"] += 1
+        self.reasons[reason] = self.reasons.get(reason, 0) + 1
+        key = profile["id"] if profile else "@default"
+        if key not in self.by_profile and len(self.by_profile) >= 128:
+            key = "@other"
+        self.by_profile[key] = self.by_profile.get(key, 0) + 1
 
     def process(self, event):
         """Return a simulated measurement or None. No queue or database is touched."""
@@ -371,11 +386,14 @@ class CaptureEngine:
         threshold = profile.get("threshold", 0) if profile else 0
         stamp = datetime.fromisoformat(record["time"].replace("Z", "+00:00"))
         previous = self.last.get(entity)
-        force_state = record["state"] in ("unknown", "unavailable")
+        missing = ("unknown", "unavailable")
+        force_state = previous and record["state"] != previous["state"] and (
+            record["state"] in missing or previous["state"] in missing)
         elapsed = (stamp - previous["time"]).total_seconds() if previous else None
+        if previous and elapsed < 0:
+            return self._defer(profile, "late")
         if previous and mode == "fixed" and not force_state and elapsed < seconds:
-            self.stats["deferred"] += 1
-            return None
+            return self._defer(profile, "interval")
         attrs_hash = None if mode == "fixed" else hashlib.sha256(json.dumps(record["attributes"], sort_keys=True, ensure_ascii=True,
                                                 allow_nan=False, separators=(",", ":")).encode()).hexdigest()
         changed = (previous is None or record["state"] != previous["state"]
@@ -383,26 +401,18 @@ class CaptureEngine:
         numeric_delta = (abs(record["value"] - previous["value"])
                          if previous and record["value"] is not None
                          and previous["value"] is not None else None)
-        if previous is None:
-            accepted = True
-        elif force_state:
-            accepted = True
-        elif mode == "change":
-            accepted = changed
-        elif mode == "threshold":
-            accepted = changed and elapsed >= minimum and (
-                attrs_hash != previous["attributes_hash"]
-                or numeric_delta is not None and numeric_delta >= threshold)
-        elif mode == "combined":
-            accepted = (elapsed >= seconds or
-                        changed and elapsed >= minimum and
-                        (attrs_hash != previous["attributes_hash"]
-                         or numeric_delta is not None and numeric_delta >= threshold))
-        else:  # fixed interval: event-triggered samples are admitted only when due.
-            accepted = elapsed >= seconds
-        if not accepted:
-            self.stats["deferred"] += 1
-            return None
+        due = previous and mode in ("fixed", "combined") and elapsed >= seconds
+        if previous and not force_state and not due:
+            if not changed:
+                return self._defer(profile, "unchanged")
+            if mode in ("threshold", "combined"):
+                if elapsed < minimum:
+                    return self._defer(profile, "minimum")
+                if attrs_hash == previous["attributes_hash"]:
+                    if numeric_delta is None:
+                        return self._defer(profile, "non_numeric")
+                    if numeric_delta < threshold:
+                        return self._defer(profile, "threshold")
         record["time"] = stamp
         record["time_ns"] = _epoch_ns(stamp)
         record["group"] = result.get("group") or "@default"
@@ -431,6 +441,10 @@ class CaptureEngine:
                 "live_events": self.live_events,
                 "last_live": self.last_live.isoformat() if self.last_live else None,
                 "last_sample": self.last_sample.isoformat() if self.last_sample else None,
+                "deferred_reasons": self.reasons.copy(),
+                "deferred_profiles": [
+                    {"id": key, "name": self.profiles.get(key, {}).get("name"), "count": count}
+                    for key, count in self.by_profile.items()],
                 **self.stats, "entities": len(self.rows),
                 "eligible_entities": sum(r["status"] in ("included", "provisional")
                                          for r in self.results.values()),
