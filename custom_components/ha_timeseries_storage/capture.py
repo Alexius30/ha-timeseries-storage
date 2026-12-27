@@ -137,7 +137,13 @@ class CaptureEngine:
     def _sync_listener(self):
         eligible = any(result.get("status") in ("included", "provisional")
                        for result in self.results.values())
-        if eligible and self._unsubscribe is None:
+        metadata_watch = any(
+            rule["field"] in ("unit", "device_class", "state_class") or
+            rule["field"] == "combined" and any(
+                key in ("unit", "device_class", "state_class")
+                for key, _ in json.loads(rule["value"]))
+            for rule in self.config["rules"])
+        if (eligible or metadata_watch) and self._unsubscribe is None:
             self._unsubscribe = self.hass.bus.async_listen("state_changed", self.handle_event)
         elif not eligible and self._unsubscribe is not None:
             self._unsubscribe()
@@ -194,6 +200,7 @@ class CaptureEngine:
             if self._policy(previous, self.profiles, self.config) != self._policy(
                     current, self.profiles, self.config):
                 self.last.pop(entity, None)
+                self._sync_listener()
             self.results[entity] = current
         return True
 
