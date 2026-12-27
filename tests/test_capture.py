@@ -43,7 +43,7 @@ class CaptureTests(unittest.TestCase):
 
     def test_change_mode_includes_attribute_only_changes(self):
         first = self.engine.process(self.event("10", old=None))
-        second = self.engine.process(self.event("10", seconds=1, attrs={
+        second = self.engine.process(self.event("10", seconds=1, old="10", attrs={
             "unit_of_measurement": "W", "extra": {"source": "meter"}}))
         self.assertIsNotNone(first)
         self.assertIsNotNone(second)
@@ -78,7 +78,7 @@ class CaptureTests(unittest.TestCase):
         self.assertIsNotNone(self.engine.process(self.event("15", seconds=40)))
 
     def test_excluded_entity_never_simulates(self):
-        self.config["rules"][0]["action"] = "exclude"
+        self.config["rules"][0].update(action="exclude", group="")
         self.engine.configure(self.config, [self.row])
         self.assertIsNone(self.engine.process(self.event("10", old=None)))
         self.assertEqual(self.engine.snapshot()["filtered"], 1)
